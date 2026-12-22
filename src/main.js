@@ -300,25 +300,29 @@ function processVideoLoop(nowMs) {
 
 async function startRecording() {
   if (!state.selectedClass || state.isRecording) return;
-  
+
+  const delaySeconds = Number(ui.countdownSelect?.value ?? 1);
+
   state.isRecording = true;
-  state.isCountingDown = true;
+  state.isCountingDown = delaySeconds > 0;
   ui.recordBtn.disabled = true;
   ui.undoClipBtn.disabled = true;
   ui.recordProgress.style.width = "0%";
-  ui.recordProgress.style.background = "var(--accent-amber)"; // Amber for countdown
-  
-  // 3-second visual countdown
-  for (let i = 3; i > 0; i--) {
-    ui.recordStatus.textContent = `Starting in ${i}...`;
-    await new Promise(r => setTimeout(r, 1000));
+
+  // Optional brief delay (default 1s; configurable to 0s, 1s, or 3s)
+  if (delaySeconds > 0) {
+    ui.recordProgress.style.background = "var(--accent-amber)"; // Amber for countdown
+    for (let i = delaySeconds; i > 0; i--) {
+      ui.recordStatus.textContent = `Starting in ${i}s…`;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
   }
-  
-  // Blast off!
+
+  // Begin capturing 60 consecutive frames (~2 seconds at 30 FPS)
   state.isCountingDown = false;
   state.recordBuffer = [];
   ui.recordProgress.style.background = "var(--status-emerald)"; // Green for active record
-  ui.recordStatus.textContent = "Recording...";
+  ui.recordStatus.textContent = `Recording… 0/${state.FRAMES_PER_SEQUENCE}`;
 }
 
 function stopRecording() {

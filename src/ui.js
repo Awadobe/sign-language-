@@ -68,6 +68,7 @@ export function getUIElements() {
     addClassBtn: document.getElementById("add-class-btn"),
     recordBtn: document.getElementById("record-btn"),
     recordBtnText: document.getElementById("record-btn-text"),
+    countdownSelect: document.getElementById("countdown-select"),
     undoClipBtn: document.getElementById("undo-clip-btn"),
     recordStatus: document.getElementById("record-status"),
     recordProgress: document.getElementById("record-progress"),

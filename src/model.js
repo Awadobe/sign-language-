@@ -14,8 +14,32 @@
 
 import * as tf from "@tensorflow/tfjs";
 
-export const SEQUENCE_LENGTH = 30;
+export const SEQUENCE_LENGTH = 60; // ~2.0 seconds at 30 FPS for full arm/chest-to-hand signs
 export const FEATURE_SIZE = 126;
+
+/**
+ * Resample any recorded sequence (e.g., an older 30-frame clip) to `targetLength`
+ * frames using nearest-neighbor time indexing.
+ *
+ * WHY THIS MATTERS IN ML:
+ * Neural networks require every training input to have the exact same tensor shape
+ * ([60, 126]). Resampling lets older 30-frame clips work seamlessly alongside new
+ * 60-frame clips without throwing a shape mismatch error.
+ */
+function normalizeSequenceLength(seq, targetLength = SEQUENCE_LENGTH) {
+  if (!Array.isArray(seq) || seq.length === 0) {
+    return Array.from({ length: targetLength }, () => new Array(FEATURE_SIZE).fill(0));
+  }
+  if (seq.length === targetLength) return seq;
+
+  const result = [];
+  const maxSrcIdx = seq.length - 1;
+  for (let i = 0; i < targetLength; i++) {
+    const srcIdx = Math.round((i / (targetLength - 1)) * maxSrcIdx);
+    result.push(seq[srcIdx]);
+  }
+  return result;
+}
 
 /**
  * Fisher-Yates shuffle (returns a new shuffled copy of an array).
@@ -61,10 +85,10 @@ export function buildTrainValSplit(dataset) {
     const splitIndex = Math.max(1, clips.length - valCount);
 
     clips.slice(0, splitIndex).forEach((seq) => {
-      trainPairs.push({ seq, classIndex });
+      trainPairs.push({ seq: normalizeSequenceLength(seq), classIndex });
     });
     clips.slice(splitIndex).forEach((seq) => {
-      valPairs.push({ seq, classIndex });
+      valPairs.push({ seq: normalizeSequenceLength(seq), classIndex });
     });
   });
 

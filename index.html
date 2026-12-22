@@ -308,8 +308,20 @@
             </section>
 
             <section class="inspector-card">
-              <h3>Record Sample</h3>
-              <p class="toggle-desc" style="margin-top:-5px; margin-bottom:10px;">Captures 30 consecutive frames (~1 sec) of wrist-normalized hand motion.</p>
+              <div class="card-header-inline" style="margin-bottom: 6px;">
+                <div>
+                  <h3>Record Sample</h3>
+                  <p class="toggle-desc" style="margin:2px 0 0;">Captures 60 frames (~2 sec) of wrist-normalized hand motion.</p>
+                </div>
+                <label class="epochs-picker" for="countdown-select" title="Delay before recording starts">
+                  <span>Delay</span>
+                  <select id="countdown-select" class="select-input mono">
+                    <option value="0">0s</option>
+                    <option value="1" selected>1s</option>
+                    <option value="3">3s</option>
+                  </select>
+                </label>
+              </div>
               
               <div class="record-controls">
                 <button id="record-btn" class="btn btn-danger" disabled>
@@ -404,7 +416,7 @@
               <div class="toggle-row" style="margin-bottom: 12px;">
                 <label class="toggle-label" for="live-predict-toggle">
                   <span class="toggle-title">Live Sign Prediction</span>
-                  <span class="toggle-desc">Classify your 30-frame rolling hand motion in real time</span>
+                  <span class="toggle-desc">Classify your 60-frame (~2s) rolling hand motion in real time</span>
                 </label>
                 <input id="live-predict-toggle" type="checkbox" switch disabled />
               </div>
