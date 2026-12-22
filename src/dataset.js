@@ -46,6 +46,33 @@ export class GestureDataset {
   }
 
   /**
+   * Remove a single recorded clip by index without deleting the gesture class itself.
+   */
+  removeSequenceAt(label, index) {
+    if (!this.data[label]) return false;
+    if (index < 0 || index >= this.data[label].length) return false;
+    this.data[label].splice(index, 1);
+    return true;
+  }
+
+  /**
+   * Undo (remove) the most recently recorded clip for a class.
+   */
+  removeLastSequence(label) {
+    if (!this.data[label] || this.data[label].length === 0) return false;
+    this.data[label].pop();
+    return true;
+  }
+
+  /**
+   * Clear all recorded clips for one class while keeping the class label intact.
+   */
+  clearClassSamples(label) {
+    if (!this.data[label]) return;
+    this.data[label] = [];
+  }
+
+  /**
    * Get the number of recorded sequences for a given class.
    */
   getSampleCount(label) {

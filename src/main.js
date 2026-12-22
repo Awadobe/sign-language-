@@ -18,6 +18,7 @@ import {
   updateHudTelemetry,
   updateInspector,
   renderDatasetClasses,
+  renderSelectedClassClips,
 } from "./ui.js";
 
 // Progressive enhancement for <input type="checkbox" switch> on browsers without native support
@@ -234,6 +235,7 @@ async function startRecording() {
   state.isRecording = true;
   state.isCountingDown = true;
   ui.recordBtn.disabled = true;
+  ui.undoClipBtn.disabled = true;
   ui.recordProgress.style.width = "0%";
   ui.recordProgress.style.background = "var(--accent-amber)"; // Amber for countdown
   
@@ -258,7 +260,7 @@ function stopRecording() {
   ui.recordProgress.style.background = "var(--accent-cyan)";
   ui.recordBtn.disabled = false;
   
-  // Re-render class list so the new count shows up
+  // Re-render class list and individual clips so the new clip appears immediately
   refreshClassesList();
   
   setTimeout(() => {
@@ -282,6 +284,12 @@ function refreshClassesList() {
       state.selectedClass = null;
       ui.recordBtn.disabled = true;
     }
+    refreshClassesList();
+  });
+
+  renderSelectedClassClips(ui, dataset, state.selectedClass, state.isRecording, (clipIndex) => {
+    // Delete only this single inaccurate clip — keep the gesture class intact
+    dataset.removeSequenceAt(state.selectedClass, clipIndex);
     refreshClassesList();
   });
 }
@@ -354,6 +362,27 @@ ui.newClassInput.addEventListener("keydown", (e) => {
 
 ui.recordBtn.addEventListener("click", () => {
   startRecording();
+});
+
+ui.undoClipBtn.addEventListener("click", () => {
+  if (!state.selectedClass || state.isRecording) return;
+  if (dataset.removeLastSequence(state.selectedClass)) {
+    ui.recordStatus.textContent = "Last clip removed";
+    refreshClassesList();
+    setTimeout(() => {
+      if (!state.isRecording) ui.recordStatus.textContent = "Ready";
+    }, 1200);
+  }
+});
+
+ui.clearClassClipsBtn.addEventListener("click", () => {
+  if (!state.selectedClass || state.isRecording) return;
+  const count = dataset.getSampleCount(state.selectedClass);
+  if (count === 0) return;
+  if (confirm(`Clear all ${count} recorded clip(s) for "${state.selectedClass}"? The class label will be kept.`)) {
+    dataset.clearClassSamples(state.selectedClass);
+    refreshClassesList();
+  }
 });
 
 ui.exportDatasetBtn.addEventListener("click", () => {

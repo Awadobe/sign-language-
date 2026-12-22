@@ -63,3 +63,23 @@ A browser-based AI experiment testing whether a lightweight custom neural networ
 * **Checkpoint 2 (The "Data"):** Gesture label management, 30-frame sequence clip recording, countdown progress UI, and dataset JSON export/import.
 * **Checkpoint 3 (The "Brain"):** 80/20 train/validation split, in-browser TensorFlow.js (`@tensorflow/tfjs`) neural network training, live training metrics, and real-time gesture prediction confidence bars.
 * **Checkpoint 4 (The "Experiment"):** MediaPipe `FaceLandmarker` lip/mouth tracking, Hands-Only vs. Hands+Lips multimodal comparison, and **Day 2 local-only Gemini benchmarking** via the official Google Gen AI SDK (`@google/genai` or `google-genai`)—plus optional **Pitch 3 Vertex AI fine-tuning** exploration if core milestones finish early.
+
+---
+
+### \[Checkpoint 2\] The "Data" — Custom Dataset Recorder & Clip Management
+
+* **Date:** 2026-12-22
+* **Status:** Complete, Refined & Pushed to GitHub/Vercel
+* **Checkpoint Goal:** Build an in-browser dataset recorder that captures fixed-length 30-frame (~1 second) wrist-relative hand landmark sequences per gesture class, with JSON export/import and safe clip-level editing.
+
+#### Files Created / Modified
+* `src/dataset.js` *(created & updated)* — `GestureDataset` class managing gesture labels, 30-frame sequences, `extractFeatureVector()` (126 floats/frame = 21 joints × 3 axes × up to 2 hands, zero-padded when 1 hand is visible, wrist-relative normalized), JSON export/import, plus `removeLastSequence()`, `removeSequenceAt()`, and `clearClassSamples()`.
+* `index.html` & `src/styles.css` *(updated)* — Added tabbed Research Control panel (`1. Eyes (Inspector)` and `2. Data (Recorder)`), gesture class manager, 3-second countdown + progress bar, **Undo Last** button, individual **Recorded Clips** pills (`Clip #1 ×`, `Clip #2 ×`, ...), and **Clear clips** action.
+* `src/ui.js` & `src/main.js` *(updated)* — Wired tab switching, recording loop (`30` consecutive frames), individual clip deletion, **Undo Last**, and JSON import/export.
+
+#### User-Testing Fix Applied
+* **Deleting Bad Clips Without Deleting the Class:** During live testing, clicking `×` on a gesture class removed the entire class along with its clips. Separated clip deletion from class deletion by adding an **Undo Last** button, per-clip `Clip #N ×` delete pills, and a **Clear clips** button for the selected class—while keeping class deletion clearly labeled with a confirmation tip.
+
+#### Core AI Concept Demonstrated
+* **Temporal Sequence Data & Natural Variation:** Each clip captures 30 consecutive frames of wrist-relative hand geometry (~1 second of motion, no audio or face yet). Recording 10–20 takes of the same sign teaches the upcoming neural network to tolerate natural human variation (speed, slight hand tilt, distance from camera) rather than memorizing one frozen pose (preventing overfitting).
+

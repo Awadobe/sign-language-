@@ -68,8 +68,13 @@ export function getUIElements() {
     addClassBtn: document.getElementById("add-class-btn"),
     recordBtn: document.getElementById("record-btn"),
     recordBtnText: document.getElementById("record-btn-text"),
+    undoClipBtn: document.getElementById("undo-clip-btn"),
     recordStatus: document.getElementById("record-status"),
     recordProgress: document.getElementById("record-progress"),
+    recordedClipsSection: document.getElementById("recorded-clips-section"),
+    recordedClipsHeading: document.getElementById("recorded-clips-heading"),
+    recordedClipsList: document.getElementById("recorded-clips-list"),
+    clearClassClipsBtn: document.getElementById("clear-class-clips-btn"),
     exportDatasetBtn: document.getElementById("export-dataset-btn"),
     importDatasetInput: document.getElementById("import-dataset-input"),
     clearDatasetBtn: document.getElementById("clear-dataset-btn"),
@@ -261,10 +266,16 @@ export function renderDatasetClasses(ui, dataset, selectedClass, onSelect, onDel
     const deleteBtn = document.createElement("button");
     deleteBtn.className = "class-delete";
     deleteBtn.textContent = "×";
-    deleteBtn.title = "Delete gesture class";
+    deleteBtn.title = `Delete entire "${cls}" gesture class`;
+    deleteBtn.setAttribute("aria-label", `Delete entire ${cls} gesture class`);
     deleteBtn.addEventListener("click", (e) => {
       e.stopPropagation(); // don't trigger row selection
-      if (confirm(`Delete class "${cls}" and all its recorded data?`)) {
+      const count = dataset.getSampleCount(cls);
+      const warning =
+        count > 0
+          ? `Delete the entire "${cls}" class AND its ${count} recorded clip(s)?\n\n(Tip: To delete only a bad clip without removing the class, select "${cls}" and delete the clip below.)`
+          : `Delete the gesture class "${cls}"?`;
+      if (confirm(warning)) {
         onDelete(cls);
       }
     });
@@ -274,5 +285,46 @@ export function renderDatasetClasses(ui, dataset, selectedClass, onSelect, onDel
 
     ui.datasetClassesList.appendChild(row);
   });
+}
+
+/**
+ * Render individual recorded clips for the currently selected class so users can
+ * remove a single inaccurate clip without deleting the gesture class itself.
+ */
+export function renderSelectedClassClips(ui, dataset, selectedClass, isRecording, onDeleteClip) {
+  const count = selectedClass ? dataset.getSampleCount(selectedClass) : 0;
+
+  // Enable "Undo Last" whenever the selected class has at least 1 clip and isn't recording
+  ui.undoClipBtn.disabled = !selectedClass || count === 0 || isRecording;
+
+  if (!selectedClass || count === 0) {
+    ui.recordedClipsSection.hidden = true;
+    ui.recordedClipsList.replaceChildren();
+    return;
+  }
+
+  ui.recordedClipsSection.hidden = false;
+  ui.recordedClipsHeading.textContent = `${selectedClass} · ${count} ${count === 1 ? "clip" : "clips"}`;
+  ui.recordedClipsList.replaceChildren();
+
+  for (let i = 0; i < count; i++) {
+    const pill = document.createElement("span");
+    pill.className = "clip-pill mono";
+
+    const label = document.createElement("span");
+    label.textContent = `Clip #${i + 1}`;
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "clip-delete";
+    removeBtn.textContent = "×";
+    removeBtn.title = `Delete Clip #${i + 1} (keeps "${selectedClass}" class)`;
+    removeBtn.setAttribute("aria-label", `Delete Clip ${i + 1} from ${selectedClass}`);
+    removeBtn.addEventListener("click", () => onDeleteClip(i));
+
+    pill.appendChild(label);
+    pill.appendChild(removeBtn);
+    ui.recordedClipsList.appendChild(pill);
+  }
 }
 

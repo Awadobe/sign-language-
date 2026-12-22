@@ -299,18 +299,30 @@
 
             <section class="inspector-card">
               <h3>Record Sample</h3>
-              <p class="toggle-desc" style="margin-top:-5px; margin-bottom:10px;">Captures 30 consecutive frames (~1 sec) of wrist-normalized coordinates.</p>
+              <p class="toggle-desc" style="margin-top:-5px; margin-bottom:10px;">Captures 30 consecutive frames (~1 sec) of wrist-normalized hand motion.</p>
               
               <div class="record-controls">
                 <button id="record-btn" class="btn btn-danger" disabled>
                   <span class="btn-dot" aria-hidden="true" style="background:currentColor;"></span>
                   <span id="record-btn-text">Record Clip</span>
                 </button>
+                <button id="undo-clip-btn" class="btn btn-secondary" type="button" disabled title="Remove the last recorded clip for the selected gesture">
+                  Undo Last
+                </button>
                 <div id="record-status" class="record-status mono">Ready</div>
               </div>
               
               <div class="progress-bar-container">
                 <div id="record-progress" class="progress-bar-fill" style="width: 0%;"></div>
+              </div>
+
+              <!-- Individual clips for the selected gesture so bad takes can be deleted without deleting the class -->
+              <div id="recorded-clips-section" class="clips-section" hidden>
+                <div class="clips-header">
+                  <span id="recorded-clips-heading" class="meta-label" style="margin:0;">Recorded Clips</span>
+                  <button id="clear-class-clips-btn" class="btn-link-danger" type="button">Clear clips</button>
+                </div>
+                <div id="recorded-clips-list" class="clips-list"></div>
               </div>
             </section>
 
