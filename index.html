@@ -147,11 +147,11 @@
         </section>
 
         <!-- Right Column (~30-35%): "What the AI Sees" Inspector Panel -->
-        <aside class="inspector-panel" aria-label="What the AI Sees landmark inspector">
+        <aside class="inspector-panel" aria-label="Research Control Panel">
           <div class="panel-header">
             <div>
-              <span class="eyebrow">Live Telemetry</span>
-              <h2>What the AI Sees</h2>
+              <span class="eyebrow">Sign-to-Text Lab</span>
+              <h2>Research Control</h2>
             </div>
             <span id="detection-badge" class="status-pill status-idle">
               <span class="status-dot" aria-hidden="true"></span>
@@ -159,120 +159,175 @@
             </span>
           </div>
 
-          <!-- Detection Summary Card -->
-          <section class="inspector-card" aria-label="Detected hands summary">
-            <div class="summary-row">
-              <div>
-                <span class="meta-label">Visible Hands</span>
-                <p id="hands-count-display" class="summary-value mono">0</p>
-              </div>
-              <div class="handedness-group">
-                <span class="meta-label">Handedness</span>
-                <div id="handedness-pills" class="handedness-pills">
-                  <span class="hand-chip hand-chip-empty">None detected</span>
+          <!-- Tab Navigation -->
+          <nav class="panel-tabs" aria-label="Inspector Tabs">
+            <button class="tab-btn is-active" data-target="tab-inspector">1. Eyes (Inspector)</button>
+            <button class="tab-btn" data-target="tab-dataset">2. Data (Recorder)</button>
+          </nav>
+
+          <!-- TAB 1: INSPECTOR (The "Eyes") -->
+          <div id="tab-inspector" class="tab-pane is-active">
+            <!-- Detection Summary Card -->
+            <section class="inspector-card" aria-label="Detected hands summary">
+              <div class="summary-row">
+                <div>
+                  <span class="meta-label">Visible Hands</span>
+                  <p id="hands-count-display" class="summary-value mono">0</p>
+                </div>
+                <div class="handedness-group">
+                  <span class="meta-label">Handedness</span>
+                  <div id="handedness-pills" class="handedness-pills">
+                    <span class="hand-chip hand-chip-empty">None detected</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          </section>
+            </section>
 
-          <!-- Controls Card: Normalization & Landmark ID toggles -->
-          <section class="inspector-card controls-card" aria-label="Inspector visualization toggles">
-            <div class="toggle-row">
-              <label class="toggle-label" for="normalize-toggle">
-                <span class="toggle-title">Wrist-Relative Normalization</span>
-                <span class="toggle-desc">Subtract #0 Wrist (x, y, z) from every joint</span>
-              </label>
-              <input id="normalize-toggle" type="checkbox" switch />
-            </div>
-
-            <div class="divider" role="separator"></div>
-
-            <div class="toggle-row">
-              <label class="toggle-label" for="landmark-ids-toggle">
-                <span class="toggle-title">Show Landmark IDs (0–20)</span>
-                <span class="toggle-desc">Label each hand joint number on the overlay</span>
-              </label>
-              <input id="landmark-ids-toggle" type="checkbox" switch />
-            </div>
-          </section>
-
-          <!-- Key Landmark Coordinate Readout Table -->
-          <section class="inspector-card table-card" aria-labelledby="coords-table-heading">
-            <div class="card-header-inline">
-              <div>
-                <h3 id="coords-table-heading">Key Landmarks</h3>
-                <span id="coord-mode-caption" class="mode-tag">Raw Normalized (0.00–1.00)</span>
+            <!-- Controls Card: Normalization & Landmark ID toggles -->
+            <section class="inspector-card controls-card" aria-label="Inspector visualization toggles">
+              <div class="toggle-row">
+                <label class="toggle-label" for="normalize-toggle">
+                  <span class="toggle-title">Wrist-Relative Normalization</span>
+                  <span class="toggle-desc">Subtract #0 Wrist (x, y, z) from every joint</span>
+                </label>
+                <input id="normalize-toggle" type="checkbox" switch />
               </div>
-              <div id="hand-selector" class="hand-selector" hidden aria-label="Choose detected hand to inspect">
-                <button type="button" class="hand-tab is-active" data-hand-index="0">Hand 1</button>
-                <button type="button" class="hand-tab" data-hand-index="1">Hand 2</button>
+
+              <div class="divider" role="separator"></div>
+
+              <div class="toggle-row">
+                <label class="toggle-label" for="landmark-ids-toggle">
+                  <span class="toggle-title">Show Landmark IDs (0–20)</span>
+                  <span class="toggle-desc">Label each hand joint number on the overlay</span>
+                </label>
+                <input id="landmark-ids-toggle" type="checkbox" switch />
               </div>
-            </div>
+            </section>
 
-            <div tabindex="0" role="region" aria-labelledby="coords-table-heading" class="table-wrapper">
-              <table class="coords-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Landmark</th>
-                    <th scope="col" class="num-col">X</th>
-                    <th scope="col" class="num-col">Y</th>
-                    <th scope="col" class="num-col">Z</th>
-                  </tr>
-                </thead>
-                <tbody id="coords-tbody">
-                  <tr data-landmark-id="0" class="row-wrist">
-                    <th scope="row">
-                      <span class="lm-id">#0</span>
-                      <span class="lm-name">Wrist</span>
-                    </th>
-                    <td class="mono num-col" data-axis="x">--</td>
-                    <td class="mono num-col" data-axis="y">--</td>
-                    <td class="mono num-col" data-axis="z">--</td>
-                  </tr>
-                  <tr data-landmark-id="4">
-                    <th scope="row">
-                      <span class="lm-id">#4</span>
-                      <span class="lm-name">Thumb Tip</span>
-                    </th>
-                    <td class="mono num-col" data-axis="x">--</td>
-                    <td class="mono num-col" data-axis="y">--</td>
-                    <td class="mono num-col" data-axis="z">--</td>
-                  </tr>
-                  <tr data-landmark-id="8">
-                    <th scope="row">
-                      <span class="lm-id">#8</span>
-                      <span class="lm-name">Index Tip</span>
-                    </th>
-                    <td class="mono num-col" data-axis="x">--</td>
-                    <td class="mono num-col" data-axis="y">--</td>
-                    <td class="mono num-col" data-axis="z">--</td>
-                  </tr>
-                  <tr data-landmark-id="12">
-                    <th scope="row">
-                      <span class="lm-id">#12</span>
-                      <span class="lm-name">Middle Tip</span>
-                    </th>
-                    <td class="mono num-col" data-axis="x">--</td>
-                    <td class="mono num-col" data-axis="y">--</td>
-                    <td class="mono num-col" data-axis="z">--</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
+            <!-- Key Landmark Coordinate Readout Table -->
+            <section class="inspector-card table-card" aria-labelledby="coords-table-heading">
+              <div class="card-header-inline">
+                <div>
+                  <h3 id="coords-table-heading">Key Landmarks</h3>
+                  <span id="coord-mode-caption" class="mode-tag">Raw Normalized (0.00–1.00)</span>
+                </div>
+                <div id="hand-selector" class="hand-selector" hidden aria-label="Choose detected hand to inspect">
+                  <button type="button" class="hand-tab is-active" data-hand-index="0">Hand 1</button>
+                  <button type="button" class="hand-tab" data-hand-index="1">Hand 2</button>
+                </div>
+              </div>
 
-          <!-- Plain-English Learning Callout -->
-          <section class="callout-card" aria-label="Why wrist-relative normalization matters">
-            <div class="callout-header">
-              <span class="callout-badge">AI Concept</span>
-              <h3>Why Wrist-Relative Normalization?</h3>
-            </div>
-            <p>
-              Subtracting Landmark <strong>#0 (Wrist)</strong> from every other joint re-centers the hand at
-              <code class="mono">(0.00, 0.00, 0.00)</code>, so each coordinate measures finger shape relative to your wrist instead of where you sit in the camera frame.
-              ML engineers do this so a sign made on the left or right side of the screen produces the exact same numbers for the neural network.
-            </p>
-          </section>
+              <div tabindex="0" role="region" aria-labelledby="coords-table-heading" class="table-wrapper">
+                <table class="coords-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Landmark</th>
+                      <th scope="col" class="num-col">X</th>
+                      <th scope="col" class="num-col">Y</th>
+                      <th scope="col" class="num-col">Z</th>
+                    </tr>
+                  </thead>
+                  <tbody id="coords-tbody">
+                    <tr data-landmark-id="0" class="row-wrist">
+                      <th scope="row">
+                        <span class="lm-id">#0</span>
+                        <span class="lm-name">Wrist</span>
+                      </th>
+                      <td class="mono num-col" data-axis="x">--</td>
+                      <td class="mono num-col" data-axis="y">--</td>
+                      <td class="mono num-col" data-axis="z">--</td>
+                    </tr>
+                    <tr data-landmark-id="4">
+                      <th scope="row">
+                        <span class="lm-id">#4</span>
+                        <span class="lm-name">Thumb Tip</span>
+                      </th>
+                      <td class="mono num-col" data-axis="x">--</td>
+                      <td class="mono num-col" data-axis="y">--</td>
+                      <td class="mono num-col" data-axis="z">--</td>
+                    </tr>
+                    <tr data-landmark-id="8">
+                      <th scope="row">
+                        <span class="lm-id">#8</span>
+                        <span class="lm-name">Index Tip</span>
+                      </th>
+                      <td class="mono num-col" data-axis="x">--</td>
+                      <td class="mono num-col" data-axis="y">--</td>
+                      <td class="mono num-col" data-axis="z">--</td>
+                    </tr>
+                    <tr data-landmark-id="12">
+                      <th scope="row">
+                        <span class="lm-id">#12</span>
+                        <span class="lm-name">Middle Tip</span>
+                      </th>
+                      <td class="mono num-col" data-axis="x">--</td>
+                      <td class="mono num-col" data-axis="y">--</td>
+                      <td class="mono num-col" data-axis="z">--</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- Plain-English Learning Callout -->
+            <section class="callout-card" aria-label="Why wrist-relative normalization matters">
+              <div class="callout-header">
+                <span class="callout-badge">AI Concept</span>
+                <h3>Why Wrist-Relative Normalization?</h3>
+              </div>
+              <p>
+                Subtracting Landmark <strong>#0 (Wrist)</strong> from every other joint re-centers the hand at
+                <code class="mono">(0.00, 0.00, 0.00)</code>, so each coordinate measures finger shape relative to your wrist instead of where you sit in the camera frame.
+                ML engineers do this so a sign made on the left or right side of the screen produces the exact same numbers for the neural network.
+              </p>
+            </section>
+          </div>
+
+          <!-- TAB 2: DATASET (The "Data") -->
+          <div id="tab-dataset" class="tab-pane" hidden>
+            <section class="inspector-card">
+              <h3>Gesture Classes</h3>
+              <p class="toggle-desc" style="margin-top:-5px; margin-bottom:10px;">Select a gesture to record samples for.</p>
+              <div id="dataset-classes" class="classes-list">
+                <!-- JS will inject class rows here -->
+              </div>
+              <div class="add-class-row">
+                <input type="text" id="new-class-input" class="text-input" placeholder="New gesture name..." />
+                <button id="add-class-btn" class="btn btn-primary" aria-label="Add Class">+</button>
+              </div>
+            </section>
+
+            <section class="inspector-card">
+              <h3>Record Sample</h3>
+              <p class="toggle-desc" style="margin-top:-5px; margin-bottom:10px;">Captures 30 consecutive frames (~1 sec) of wrist-normalized coordinates.</p>
+              
+              <div class="record-controls">
+                <button id="record-btn" class="btn btn-danger" disabled>
+                  <span class="btn-dot" aria-hidden="true" style="background:currentColor;"></span>
+                  <span id="record-btn-text">Record Clip</span>
+                </button>
+                <div id="record-status" class="record-status mono">Ready</div>
+              </div>
+              
+              <div class="progress-bar-container">
+                <div id="record-progress" class="progress-bar-fill" style="width: 0%;"></div>
+              </div>
+            </section>
+
+            <section class="inspector-card">
+              <h3>Dataset Storage</h3>
+              <p class="toggle-desc" style="margin-top:-5px; margin-bottom:10px;">Export your data to a JSON file to save your progress.</p>
+              <div class="storage-controls">
+                <button id="export-dataset-btn" class="btn btn-primary">Export JSON</button>
+                <label class="btn btn-primary btn-upload">
+                  Import JSON
+                  <input type="file" id="import-dataset-input" accept=".json" hidden />
+                </label>
+                <button id="clear-dataset-btn" class="btn btn-danger" style="margin-left:auto;">Clear All</button>
+              </div>
+            </section>
+          </div>
+
         </aside>
       </main>
     </div>

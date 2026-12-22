@@ -11,11 +11,13 @@
 import { startWebcam, stopWebcam } from "./camera.js";
 import { createHandLandmarker, detectHandsOnFrame } from "./handTracker.js";
 import { clearCanvas, observeCanvasSize, renderFrame } from "./renderer.js";
+import { GestureDataset, extractFeatureVector } from "./dataset.js";
 import {
   getUIElements,
   setAppViewState,
   updateHudTelemetry,
   updateInspector,
+  renderDatasetClasses,
 } from "./ui.js";
 
 // Progressive enhancement for <input type="checkbox" switch> on browsers without native support
@@ -27,6 +29,7 @@ const videoEl = document.getElementById("webcam-video");
 const canvasEl = document.getElementById("overlay-canvas");
 const ctx = canvasEl.getContext("2d", { alpha: false });
 const ui = getUIElements();
+const dataset = new GestureDataset();
 
 // Keep canvas resolution crisp whenever the browser window resizes
 observeCanvasSize(canvasEl);
@@ -53,6 +56,13 @@ const state = {
   selectedHandIndex: 0,
   wristRelative: false,
   showLandmarkIds: false,
+
+  // Dataset Recording State
+  selectedClass: null,
+  isRecording: false,
+  isCountingDown: false,
+  recordBuffer: [], // Will hold 30 frames
+  FRAMES_PER_SEQUENCE: 30
 };
 
 /**
@@ -181,6 +191,29 @@ function processVideoLoop(nowMs) {
       wristRelative: state.wristRelative,
       selectedHandIndex: state.selectedHandIndex,
     });
+
+    // -------------------------------------------------------------
+    // RECORDING ENGINE (Checkpoint 2)
+    // -------------------------------------------------------------
+    if (state.isRecording && !state.isCountingDown) {
+      // 1. Extract 126-length feature vector from the raw hands
+      const vector = extractFeatureVector(hands);
+      
+      // 2. Add it to our buffer
+      state.recordBuffer.push(vector);
+      
+      // 3. Update the UI Progress Bar
+      const progressPct = (state.recordBuffer.length / state.FRAMES_PER_SEQUENCE) * 100;
+      ui.recordProgress.style.width = `${progressPct}%`;
+      ui.recordStatus.textContent = `Recording... ${state.recordBuffer.length}/${state.FRAMES_PER_SEQUENCE}`;
+
+      // 4. Check if we hit 30 frames
+      if (state.recordBuffer.length >= state.FRAMES_PER_SEQUENCE) {
+        // Save to dataset and stop recording
+        dataset.addSequence(state.selectedClass, [...state.recordBuffer]);
+        stopRecording();
+      }
+    }
   }
 
   // Paint the mirrored webcam feed + skeletal overlay onto the canvas
@@ -189,6 +222,68 @@ function processVideoLoop(nowMs) {
   });
 
   state.rafId = requestAnimationFrame(processVideoLoop);
+}
+
+// ============================================================================
+// Data Recorder Lifecycle
+// ============================================================================
+
+async function startRecording() {
+  if (!state.selectedClass || state.isRecording) return;
+  
+  state.isRecording = true;
+  state.isCountingDown = true;
+  ui.recordBtn.disabled = true;
+  ui.recordProgress.style.width = "0%";
+  ui.recordProgress.style.background = "var(--accent-amber)"; // Amber for countdown
+  
+  // 3-second visual countdown
+  for (let i = 3; i > 0; i--) {
+    ui.recordStatus.textContent = `Starting in ${i}...`;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  
+  // Blast off!
+  state.isCountingDown = false;
+  state.recordBuffer = [];
+  ui.recordProgress.style.background = "var(--status-emerald)"; // Green for active record
+  ui.recordStatus.textContent = "Recording...";
+}
+
+function stopRecording() {
+  state.isRecording = false;
+  state.isCountingDown = false;
+  state.recordBuffer = [];
+  ui.recordStatus.textContent = "Saved!";
+  ui.recordProgress.style.background = "var(--accent-cyan)";
+  ui.recordBtn.disabled = false;
+  
+  // Re-render class list so the new count shows up
+  refreshClassesList();
+  
+  setTimeout(() => {
+    if (!state.isRecording) {
+      ui.recordProgress.style.width = "0%";
+      ui.recordStatus.textContent = "Ready";
+    }
+  }, 1500);
+}
+
+function refreshClassesList() {
+  renderDatasetClasses(ui, dataset, state.selectedClass, (cls) => {
+    // On Row Select
+    state.selectedClass = cls;
+    ui.recordBtn.disabled = false;
+    refreshClassesList();
+  }, (cls) => {
+    // On Row Delete
+    dataset.removeClass(cls);
+    if (state.selectedClass === cls) {
+      state.selectedClass = null;
+      ui.recordBtn.disabled = true;
+    }
+    refreshClassesList();
+  });
 }
 
 // ============================================================================
@@ -228,10 +323,75 @@ ui.handTabButtons.forEach((btn) => {
   });
 });
 
+// --- Tab Navigation ---
+ui.tabButtons.forEach(btn => {
+  btn.addEventListener("click", () => {
+    const targetId = btn.dataset.target;
+    // Update button active states
+    ui.tabButtons.forEach(b => b.classList.toggle("is-active", b === btn));
+    // Show/hide panes
+    ui.tabPanes.forEach(pane => {
+      if (pane.id === targetId) {
+        pane.hidden = false;
+      } else {
+        pane.hidden = true;
+      }
+    });
+  });
+});
+
+// --- Dataset UI Wiring ---
+ui.addClassBtn.addEventListener("click", () => {
+  const val = ui.newClassInput.value;
+  if (dataset.addClass(val)) {
+    ui.newClassInput.value = "";
+    refreshClassesList();
+  }
+});
+ui.newClassInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") ui.addClassBtn.click();
+});
+
+ui.recordBtn.addEventListener("click", () => {
+  startRecording();
+});
+
+ui.exportDatasetBtn.addEventListener("click", () => {
+  dataset.exportJSON();
+});
+
+ui.importDatasetInput.addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    if (dataset.importJSON(ev.target.result)) {
+      state.selectedClass = null;
+      ui.recordBtn.disabled = true;
+      refreshClassesList();
+    } else {
+      alert("Invalid dataset file.");
+    }
+  };
+  reader.readAsText(file);
+});
+
+ui.clearDatasetBtn.addEventListener("click", () => {
+  if (confirm("Clear all recorded data? This cannot be undone unless you exported a backup.")) {
+    dataset.clearAll();
+    state.selectedClass = null;
+    ui.recordBtn.disabled = true;
+    refreshClassesList();
+  }
+});
+
 // Clean up webcam stream if the user closes or refreshes the tab
 window.addEventListener("beforeunload", () => {
   stopWebcam(state.mediaStream, videoEl);
 });
+
+// Initialize Dataset UI
+refreshClassesList();
 
 // Automatically kick off model loading & camera setup when the studio opens
 startSession();

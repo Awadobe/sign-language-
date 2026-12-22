@@ -57,6 +57,22 @@ export function getUIElements() {
     handSelector: document.getElementById("hand-selector"),
     handTabButtons: Array.from(document.querySelectorAll(".hand-tab")),
     coordsRows,
+
+    // Tabs
+    tabButtons: Array.from(document.querySelectorAll(".tab-btn")),
+    tabPanes: Array.from(document.querySelectorAll(".tab-pane")),
+
+    // Dataset UI
+    datasetClassesList: document.getElementById("dataset-classes"),
+    newClassInput: document.getElementById("new-class-input"),
+    addClassBtn: document.getElementById("add-class-btn"),
+    recordBtn: document.getElementById("record-btn"),
+    recordBtnText: document.getElementById("record-btn-text"),
+    recordStatus: document.getElementById("record-status"),
+    recordProgress: document.getElementById("record-progress"),
+    exportDatasetBtn: document.getElementById("export-dataset-btn"),
+    importDatasetInput: document.getElementById("import-dataset-input"),
+    clearDatasetBtn: document.getElementById("clear-dataset-btn"),
   };
 }
 
@@ -212,3 +228,51 @@ export function updateInspector(ui, hands, { wristRelative, selectedHandIndex })
     cells.z.textContent = formatCoord(pt.z, wristRelative);
   }
 }
+
+/**
+ * Render the Dataset classes list in the Data tab.
+ */
+export function renderDatasetClasses(ui, dataset, selectedClass, onSelect, onDelete) {
+  ui.datasetClassesList.replaceChildren();
+
+  dataset.classes.forEach(cls => {
+    const row = document.createElement("div");
+    row.className = `class-row ${cls === selectedClass ? 'is-selected' : ''}`;
+    
+    // Select class on row click
+    row.addEventListener("click", () => onSelect(cls));
+
+    const leftGroup = document.createElement("div");
+    leftGroup.style.display = "flex";
+    leftGroup.style.alignItems = "center";
+    leftGroup.style.gap = "8px";
+
+    const name = document.createElement("span");
+    name.className = "class-name";
+    name.textContent = cls;
+
+    const count = document.createElement("span");
+    count.className = "class-count mono";
+    count.textContent = `${dataset.getSampleCount(cls)} clips`;
+
+    leftGroup.appendChild(name);
+    leftGroup.appendChild(count);
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.className = "class-delete";
+    deleteBtn.textContent = "×";
+    deleteBtn.title = "Delete gesture class";
+    deleteBtn.addEventListener("click", (e) => {
+      e.stopPropagation(); // don't trigger row selection
+      if (confirm(`Delete class "${cls}" and all its recorded data?`)) {
+        onDelete(cls);
+      }
+    });
+
+    row.appendChild(leftGroup);
+    row.appendChild(deleteBtn);
+
+    ui.datasetClassesList.appendChild(row);
+  });
+}
+
