@@ -1,0 +1,65 @@
+# Sign-to-Text Lab — Progress & Learning Log
+
+**Current Project Description:**\
+A browser-based AI experiment testing whether a lightweight custom neural network trained on local 3D hand and lip landmarks (MediaPipe + TensorFlow.js) can outperform a base vision model on real-time gesture recognition, latency, and low-light resilience.
+
+---
+
+## Log Entries
+
+*(AI Agent: Append a new entry here after every completed checkpoint or major change.)*
+
+### \[Checkpoint 0\] Project Setup & Planning
+
+* **Status:** Ready to start
+* **Summary:** Created `concept-note.md`, `prd.md`, and `PROGRESS_LOG.md`. Scoped the build into 4 phased checkpoints with a modern dark-mode AI Studio UI.
+* **Next Step:** Build Checkpoint 1 (Webcam + MediaPipe Hand Landmarker + Live Coordinate Inspector).
+
+---
+
+### \[Checkpoint 1\] The "Eyes" — Real-Time Hand Landmark Extraction
+
+* **Date:** 2026-12-22
+* **Status:** Complete & Verified Locally
+* **Checkpoint Goal:** Build a clean, modular browser-based webcam and MediaPipe `HandLandmarker` pipeline (`runningMode: "VIDEO"`, `numHands: 2`) with a dark-mode AI Research Studio UI ("Sign-to-Text Lab") and live "What the AI Sees" coordinate inspector featuring wrist-relative normalization.
+
+#### Files Created / Modified
+* **GitHub Safety:**
+  * `.gitignore` *(created)* — Excludes `node_modules/`, `dist/`, `.vite/`, `.env`, `.env.local`, `.env.*.local`, `.DS_Store`, `Thumbs.db`, and `*.log` so secrets and build artifacts never get committed.
+  * `.env.example` *(created)* — Safe placeholder (`GEMINI_API_KEY=your_key_here`) documenting that Day 2 Gemini benchmarking will remain local-only via the official Google Gen AI SDK (`@google/genai` in JS or `google-genai` in Python) and that API keys must never be shipped inside a public frontend bundle.
+* **Project Config:**
+  * `package.json` & `package-lock.json` *(created)* — Vanilla JS + Vite project setup.
+  * `vite.config.js` *(created)* — Excludes `input-switch-polyfill` from Vite's JS pre-bundler so its companion stylesheet resolves cleanly.
+* **Application Code:**
+  * `index.html` *(created)* — Semantic two-column studio shell with header roadmap strip (Checkpoints 1–4), mirrored camera viewport + HUD pills, and right-side "What the AI Sees" inspector panel.
+  * `src/styles.css` *(created)* — Dark-mode studio styling (`#0B0F17` canvas, `#111827` cards, `1px` `rgba(255,255,255,0.08)` borders, `#22D3EE` cyan & `#F59E0B` amber accents, `Inter` + `JetBrains Mono` with `tabular-nums`, accessible switches & responsive layout).
+  * `src/camera.js` *(created)* — Webcam stream setup/teardown via `getUserMedia` with plain-English permission/device error states and Retry handling.
+  * `src/handTracker.js` *(created)* — Initializes `@mediapipe/tasks-vision` `HandLandmarker` locally via pinned WASM (`0.10.35`) and the official `hand_landmarker.task` float16 model with GPU-to-CPU fallback, `runningMode: "VIDEO"`, and `numHands: 2`.
+  * `src/landmarks.js` *(created)* — 21-point hand skeleton topology (`HAND_CONNECTIONS`), wrist-relative subtraction math (`normalizeWristRelative`), mirrored X display helper, and coordinate formatting.
+  * `src/renderer.js` *(created)* — High-DPI (`devicePixelRatio`) canvas renderer that draws the mirrored webcam video and aligned 21-joint skeletons into one shared coordinate frame, distinguishing Right (cyan) vs. Left (amber) hands, highlighting `#0 Wrist` as the anchor, and rendering optional joint IDs (`0–20`).
+  * `src/ui.js` *(created)* — Updates HUD telemetry pills (FPS, Hands Detected, Inference `ms`), camera status states, handedness badges, and the `#0 Wrist` / `#4 Thumb Tip` / `#8 Index Tip` / `#12 Middle Tip` coordinate table.
+  * `src/main.js` *(created)* — Coordinates app lifecycle, `requestAnimationFrame` video-frame loop with `lastVideoTime` deduplication, strictly monotonic timestamps, and inspector toggle wiring.
+* **Documentation:**
+  * `progress-learning-log.md` *(updated)* — Appended this Checkpoint 1 log entry.
+
+#### Libraries Installed
+* `@mediapipe/tasks-vision` (`0.10.35`) — On-device WebAssembly + WebGL hand landmark extraction.
+* `vite` (`^6.2.0`, installed `6.4.6`) — Fast local dev server and ES module bundler.
+* `input-switch-polyfill` (`^1.12.0`) — Lightweight progressive-enhancement fallback for native `<input type="checkbox" switch>` in browsers without native HTML switch support.
+
+#### How the Pipeline Works Step-by-Step
+1. **Model Boot:** `createHandLandmarker()` fetches the official MediaPipe WASM runtime and `hand_landmarker.task` model once and caches the instance in browser memory (trying WebGL GPU first, with automatic CPU fallback).
+2. **Camera Capture:** `startWebcam()` requests a local `getUserMedia` stream into a hidden `<video>` element (video never leaves the device).
+3. **Frame Loop & Inference:** `requestAnimationFrame` checks whether `video.currentTime` advanced to a fresh camera frame; only when a new frame arrives does it call `handLandmarker.detectForVideo(video, safeTimestamp)` and record inference latency (`ms`) and smoothed FPS.
+4. **Mirrored Canvas Rendering:** `renderFrame()` fits the video cleanly inside a DPR-scaled `<canvas>` (`contain` scaling so raised hands are never cropped), flips the image horizontally (`scale(-1, 1)`), and projects each normalized landmark via `screenX = rect.x + (1 - x) * rect.width` and `screenY = rect.y + y * rect.height` so the skeleton stays locked to the hand at any window size.
+5. **Wrist-Relative Normalization (Core AI Concept):** When enabled, `normalizeWristRelative()` subtracts Landmark `#0` `(x, y, z)` from every joint on the hand, locking Wrist to `(0.00, 0.00, 0.00)` so fingertip numbers capture *hand shape* rather than screen position (position invariance).
+
+#### Bugs & Quirks Encountered and Fixed
+* **MediaPipe Handedness Inversion Check:** Initially assumed passing an unflipped `<video>` element required swapping MediaPipe's `"Left"`/`"Right"` labels. Live webcam testing revealed that MediaPipe's `HandLandmarker` output already matched the signer's physical hand (`Left` for the physical left hand), so `getTrueHandedness()` was updated to preserve MediaPipe's direct label instead of inverting it.
+* **Vite Pre-Bundler 404 on Switch Polyfill CSS:** Live browser inspection caught a `404 Not Found` for `node_modules/.vite/deps/input-switch-polyfill.css` because Vite pre-bundled the polyfill's JS without its sibling CSS file, making switches render as checkboxes. Added `vite.config.js` with `optimizeDeps: { exclude: ["input-switch-polyfill"] }` and dark-mode switch tokens in `src/styles.css` so the stylesheet resolves cleanly.
+* **Signed Negative Zero (`-0.00`):** Added a tiny threshold guard (`Math.abs(value) < 0.0005 ? 0 : value`) in `formatCoord()` so wrist-relative zeros always render cleanly as `0.00`.
+
+#### Intentionally Deferred Scope
+* **Checkpoint 2 (The "Data"):** Gesture label management, 30-frame sequence clip recording, countdown progress UI, and dataset JSON export/import.
+* **Checkpoint 3 (The "Brain"):** 80/20 train/validation split, in-browser TensorFlow.js (`@tensorflow/tfjs`) neural network training, live training metrics, and real-time gesture prediction confidence bars.
+* **Checkpoint 4 (The "Experiment"):** MediaPipe `FaceLandmarker` lip/mouth tracking, Hands-Only vs. Hands+Lips multimodal comparison, and **Day 2 local-only Gemini benchmarking** via the official Google Gen AI SDK (`@google/genai` or `google-genai`)—plus optional **Pitch 3 Vertex AI fine-tuning** exploration if core milestones finish early.

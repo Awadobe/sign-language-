@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign-to-Text Lab · Checkpoint 1</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Top Studio Header -->
+      <header class="studio-header">
+        <div class="header-brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2" />
+              <path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2" />
+              <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8" />
+              <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+            </svg>
+          </div>
+          <div class="brand-copy">
+            <h1>Sign-to-Text Lab</h1>
+            <span class="checkpoint-pill">Checkpoint 1 &middot; Live Landmark Extraction</span>
+          </div>
+        </div>
+
+        <!-- Subtle 4-Checkpoint Roadmap Strip -->
+        <nav class="roadmap-strip" aria-label="Project checkpoint roadmap">
+          <ol class="roadmap-list">
+            <li class="roadmap-step is-active" aria-current="step">
+              <span class="step-num">1</span>
+              <span class="step-label">Eyes</span>
+            </li>
+            <li class="roadmap-step">
+              <span class="step-num">2</span>
+              <span class="step-label">Data</span>
+            </li>
+            <li class="roadmap-step">
+              <span class="step-num">3</span>
+              <span class="step-label">Brain</span>
+            </li>
+            <li class="roadmap-step">
+              <span class="step-num">4</span>
+              <span class="step-label">Experiment</span>
+            </li>
+          </ol>
+        </nav>
+
+        <div class="header-actions">
+          <button id="camera-toggle-btn" class="btn btn-primary" type="button">
+            <span class="btn-dot" aria-hidden="true"></span>
+            <span id="camera-toggle-label">Start Camera</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main 2-Column Research Studio Workspace -->
+      <main class="studio-grid">
+        <!-- Left Column (~65-70%): Mirrored Camera Viewport & HUD -->
+        <section class="viewport-panel" aria-label="Live camera and skeletal landmark viewport">
+          <div id="stage-frame" class="stage-frame" data-state="idle">
+            <!-- Hidden raw video element: MediaPipe reads frames from here while the canvas renders mirrored output -->
+            <video id="webcam-video" playsinline muted aria-hidden="true"></video>
+
+            <!-- Rounded high-DPI canvas showing mirrored webcam video + skeletal overlay -->
+            <canvas id="overlay-canvas" aria-label="Mirrored webcam feed with real-time hand skeleton overlay"></canvas>
+
+            <!-- Top-left floating translucent HUD telemetry pills -->
+            <div class="hud-bar" aria-live="off">
+              <div class="hud-pill">
+                <span class="hud-label">FPS</span>
+                <span id="hud-fps" class="hud-value mono">--</span>
+              </div>
+              <div class="hud-pill">
+                <span class="hud-label">Hands</span>
+                <span id="hud-hands" class="hud-value mono">0 / 2</span>
+              </div>
+              <div class="hud-pill">
+                <span class="hud-label">Inference</span>
+                <span id="hud-latency" class="hud-value mono">-- ms</span>
+              </div>
+            </div>
+
+            <!-- Top-right live status pill (uses both dot + text for accessibility) -->
+            <div id="camera-status-pill" class="status-pill status-idle" role="status" aria-live="polite">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="camera-status-text">Camera Idle</span>
+            </div>
+
+            <!-- Bottom-left legend for hand colors & wrist anchor -->
+            <div class="viewport-legend" aria-label="Skeleton color legend">
+              <span class="legend-item">
+                <span class="legend-swatch swatch-right" aria-hidden="true"></span>
+                Right Hand
+              </span>
+              <span class="legend-item">
+                <span class="legend-swatch swatch-left" aria-hidden="true"></span>
+                Left Hand
+              </span>
+              <span class="legend-item">
+                <span class="legend-swatch swatch-wrist" aria-hidden="true"></span>
+                #0 Wrist Anchor
+              </span>
+            </div>
+
+            <!-- Overlay State: Idle / Loading / Permission Error -->
+            <div id="stage-overlay" class="stage-overlay" role="status" aria-live="polite">
+              <div id="overlay-loading" class="overlay-card" hidden>
+                <div class="spinner" aria-hidden="true"></div>
+                <h2 id="loading-title">Initializing Hand Landmarker…</h2>
+                <p id="loading-subtitle">Loading MediaPipe WASM runtime and local 21-point hand model.</p>
+              </div>
+
+              <div id="overlay-idle" class="overlay-card">
+                <div class="overlay-icon" aria-hidden="true">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                    <circle cx="12" cy="13" r="3" />
+                  </svg>
+                </div>
+                <h2>Camera Paused</h2>
+                <p>Click <strong>Start Camera</strong> to stream local webcam frames into MediaPipe. Video stays 100% on your device.</p>
+                <button id="overlay-start-btn" class="btn btn-primary" type="button">Start Camera</button>
+              </div>
+
+              <div id="overlay-error" class="overlay-card is-error" hidden>
+                <div class="overlay-icon error-icon" aria-hidden="true">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="12" y1="8" x2="12" y2="12" />
+                    <line x1="12" y1="16" x2="12.01" y2="16" />
+                  </svg>
+                </div>
+                <h2 id="error-title">Camera Access Blocked</h2>
+                <p id="error-message">Allow webcam access in your browser settings and click Retry.</p>
+                <button id="retry-camera-btn" class="btn btn-primary" type="button">Retry Camera</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Column (~30-35%): "What the AI Sees" Inspector Panel -->
+        <aside class="inspector-panel" aria-label="What the AI Sees landmark inspector">
+          <div class="panel-header">
+            <div>
+              <span class="eyebrow">Live Telemetry</span>
+              <h2>What the AI Sees</h2>
+            </div>
+            <span id="detection-badge" class="status-pill status-idle">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="detection-badge-text">No Hand</span>
+            </span>
+          </div>
+
+          <!-- Detection Summary Card -->
+          <section class="inspector-card" aria-label="Detected hands summary">
+            <div class="summary-row">
+              <div>
+                <span class="meta-label">Visible Hands</span>
+                <p id="hands-count-display" class="summary-value mono">0</p>
+              </div>
+              <div class="handedness-group">
+                <span class="meta-label">Handedness</span>
+                <div id="handedness-pills" class="handedness-pills">
+                  <span class="hand-chip hand-chip-empty">None detected</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Controls Card: Normalization & Landmark ID toggles -->
+          <section class="inspector-card controls-card" aria-label="Inspector visualization toggles">
+            <div class="toggle-row">
+              <label class="toggle-label" for="normalize-toggle">
+                <span class="toggle-title">Wrist-Relative Normalization</span>
+                <span class="toggle-desc">Subtract #0 Wrist (x, y, z) from every joint</span>
+              </label>
+              <input id="normalize-toggle" type="checkbox" switch />
+            </div>
+
+            <div class="divider" role="separator"></div>
+
+            <div class="toggle-row">
+              <label class="toggle-label" for="landmark-ids-toggle">
+                <span class="toggle-title">Show Landmark IDs (0–20)</span>
+                <span class="toggle-desc">Label each hand joint number on the overlay</span>
+              </label>
+              <input id="landmark-ids-toggle" type="checkbox" switch />
+            </div>
+          </section>
+
+          <!-- Key Landmark Coordinate Readout Table -->
+          <section class="inspector-card table-card" aria-labelledby="coords-table-heading">
+            <div class="card-header-inline">
+              <div>
+                <h3 id="coords-table-heading">Key Landmarks</h3>
+                <span id="coord-mode-caption" class="mode-tag">Raw Normalized (0.00–1.00)</span>
+              </div>
+              <div id="hand-selector" class="hand-selector" hidden aria-label="Choose detected hand to inspect">
+                <button type="button" class="hand-tab is-active" data-hand-index="0">Hand 1</button>
+                <button type="button" class="hand-tab" data-hand-index="1">Hand 2</button>
+              </div>
+            </div>
+
+            <div tabindex="0" role="region" aria-labelledby="coords-table-heading" class="table-wrapper">
+              <table class="coords-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Landmark</th>
+                    <th scope="col" class="num-col">X</th>
+                    <th scope="col" class="num-col">Y</th>
+                    <th scope="col" class="num-col">Z</th>
+                  </tr>
+                </thead>
+                <tbody id="coords-tbody">
+                  <tr data-landmark-id="0" class="row-wrist">
+                    <th scope="row">
+                      <span class="lm-id">#0</span>
+                      <span class="lm-name">Wrist</span>
+                    </th>
+                    <td class="mono num-col" data-axis="x">--</td>
+                    <td class="mono num-col" data-axis="y">--</td>
+                    <td class="mono num-col" data-axis="z">--</td>
+                  </tr>
+                  <tr data-landmark-id="4">
+                    <th scope="row">
+                      <span class="lm-id">#4</span>
+                      <span class="lm-name">Thumb Tip</span>
+                    </th>
+                    <td class="mono num-col" data-axis="x">--</td>
+                    <td class="mono num-col" data-axis="y">--</td>
+                    <td class="mono num-col" data-axis="z">--</td>
+                  </tr>
+                  <tr data-landmark-id="8">
+                    <th scope="row">
+                      <span class="lm-id">#8</span>
+                      <span class="lm-name">Index Tip</span>
+                    </th>
+                    <td class="mono num-col" data-axis="x">--</td>
+                    <td class="mono num-col" data-axis="y">--</td>
+                    <td class="mono num-col" data-axis="z">--</td>
+                  </tr>
+                  <tr data-landmark-id="12">
+                    <th scope="row">
+                      <span class="lm-id">#12</span>
+                      <span class="lm-name">Middle Tip</span>
+                    </th>
+                    <td class="mono num-col" data-axis="x">--</td>
+                    <td class="mono num-col" data-axis="y">--</td>
+                    <td class="mono num-col" data-axis="z">--</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Plain-English Learning Callout -->
+          <section class="callout-card" aria-label="Why wrist-relative normalization matters">
+            <div class="callout-header">
+              <span class="callout-badge">AI Concept</span>
+              <h3>Why Wrist-Relative Normalization?</h3>
+            </div>
+            <p>
+              Subtracting Landmark <strong>#0 (Wrist)</strong> from every other joint re-centers the hand at
+              <code class="mono">(0.00, 0.00, 0.00)</code>, so each coordinate measures finger shape relative to your wrist instead of where you sit in the camera frame.
+              ML engineers do this so a sign made on the left or right side of the screen produces the exact same numbers for the neural network.
+            </p>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

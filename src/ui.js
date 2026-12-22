@@ -1,0 +1,214 @@
+/**
+ * ui.js — DOM updates for the HUD telemetry pills, camera states, and
+ * "What the AI Sees" Landmark Inspector panel.
+ */
+
+import {
+  INSPECTED_LANDMARKS,
+  formatCoord,
+  mirrorLandmarksX,
+  normalizeWristRelative,
+} from "./landmarks.js";
+
+/**
+ * Grab all DOM elements once at startup to avoid repeated document queries in the 60fps loop.
+ */
+export function getUIElements() {
+  const coordsRows = new Map();
+  document.querySelectorAll("#coords-tbody tr[data-landmark-id]").forEach((row) => {
+    const id = Number(row.dataset.landmarkId);
+    coordsRows.set(id, {
+      x: row.querySelector('[data-axis="x"]'),
+      y: row.querySelector('[data-axis="y"]'),
+      z: row.querySelector('[data-axis="z"]'),
+    });
+  });
+
+  return {
+    stageFrame: document.getElementById("stage-frame"),
+    stageOverlay: document.getElementById("stage-overlay"),
+    overlayLoading: document.getElementById("overlay-loading"),
+    overlayIdle: document.getElementById("overlay-idle"),
+    overlayError: document.getElementById("overlay-error"),
+    loadingTitle: document.getElementById("loading-title"),
+    loadingSubtitle: document.getElementById("loading-subtitle"),
+    errorTitle: document.getElementById("error-title"),
+    errorMessage: document.getElementById("error-message"),
+
+    cameraToggleBtn: document.getElementById("camera-toggle-btn"),
+    cameraToggleLabel: document.getElementById("camera-toggle-label"),
+    overlayStartBtn: document.getElementById("overlay-start-btn"),
+    retryCameraBtn: document.getElementById("retry-camera-btn"),
+
+    hudFps: document.getElementById("hud-fps"),
+    hudHands: document.getElementById("hud-hands"),
+    hudLatency: document.getElementById("hud-latency"),
+    cameraStatusPill: document.getElementById("camera-status-pill"),
+    cameraStatusText: document.getElementById("camera-status-text"),
+
+    detectionBadge: document.getElementById("detection-badge"),
+    detectionBadgeText: document.getElementById("detection-badge-text"),
+    handsCountDisplay: document.getElementById("hands-count-display"),
+    handednessPills: document.getElementById("handedness-pills"),
+
+    normalizeToggle: document.getElementById("normalize-toggle"),
+    landmarkIdsToggle: document.getElementById("landmark-ids-toggle"),
+    coordModeCaption: document.getElementById("coord-mode-caption"),
+    handSelector: document.getElementById("hand-selector"),
+    handTabButtons: Array.from(document.querySelectorAll(".hand-tab")),
+    coordsRows,
+  };
+}
+
+/**
+ * Switch the viewport between "idle", "loading", "active", and "error" states.
+ */
+export function setAppViewState(ui, state, detail = {}) {
+  ui.overlayLoading.hidden = state !== "loading";
+  ui.overlayIdle.hidden = state !== "idle";
+  ui.overlayError.hidden = state !== "error";
+  ui.stageOverlay.hidden = state === "active";
+
+  if (state === "loading") {
+    ui.stageFrame.dataset.state = "loading";
+    ui.loadingTitle.textContent = detail.title || "Initializing Hand Landmarker…";
+    ui.loadingSubtitle.textContent =
+      detail.subtitle || "Loading MediaPipe WASM runtime and local 21-point hand model.";
+    setStatusPill(ui.cameraStatusPill, ui.cameraStatusText, "status-loading", "Loading…");
+    ui.cameraToggleBtn.disabled = true;
+    ui.cameraToggleLabel.textContent = "Starting…";
+    ui.cameraToggleBtn.classList.remove("btn-danger");
+    ui.cameraToggleBtn.classList.add("btn-primary");
+  } else if (state === "active") {
+    ui.stageFrame.dataset.state = "active";
+    setStatusPill(ui.cameraStatusPill, ui.cameraStatusText, "status-active", "Camera Active");
+    ui.cameraToggleBtn.disabled = false;
+    ui.cameraToggleLabel.textContent = "Stop Camera";
+    ui.cameraToggleBtn.classList.remove("btn-primary");
+    ui.cameraToggleBtn.classList.add("btn-danger");
+  } else if (state === "error") {
+    ui.stageFrame.dataset.state = "error";
+    ui.errorTitle.textContent = detail.title || "Camera Error";
+    ui.errorMessage.textContent = detail.message || "Unable to access webcam.";
+    setStatusPill(ui.cameraStatusPill, ui.cameraStatusText, "status-error", "Camera Blocked");
+    ui.cameraToggleBtn.disabled = false;
+    ui.cameraToggleLabel.textContent = "Retry Camera";
+    ui.cameraToggleBtn.classList.remove("btn-danger");
+    ui.cameraToggleBtn.classList.add("btn-primary");
+    resetTelemetry(ui);
+  } else {
+    // idle
+    ui.stageFrame.dataset.state = "idle";
+    setStatusPill(ui.cameraStatusPill, ui.cameraStatusText, "status-idle", "Camera Idle");
+    ui.cameraToggleBtn.disabled = false;
+    ui.cameraToggleLabel.textContent = "Start Camera";
+    ui.cameraToggleBtn.classList.remove("btn-danger");
+    ui.cameraToggleBtn.classList.add("btn-primary");
+    resetTelemetry(ui);
+  }
+}
+
+function setStatusPill(pillEl, textEl, statusClass, text) {
+  pillEl.classList.remove("status-idle", "status-loading", "status-active", "status-error");
+  pillEl.classList.add(statusClass);
+  textEl.textContent = text;
+}
+
+export function resetTelemetry(ui) {
+  ui.hudFps.textContent = "--";
+  ui.hudHands.textContent = "0 / 2";
+  ui.hudLatency.textContent = "-- ms";
+  updateInspector(ui, [], { wristRelative: ui.normalizeToggle.checked, selectedHandIndex: 0 });
+}
+
+/**
+ * Update HUD performance counters (FPS, hand count, inference ms).
+ */
+export function updateHudTelemetry(ui, { fps, handCount, latencyMs }) {
+  ui.hudFps.textContent = fps > 0 ? String(Math.round(fps)) : "--";
+  ui.hudHands.textContent = `${handCount} / 2`;
+  ui.hudLatency.textContent = `${latencyMs.toFixed(1)} ms`;
+  ui.stageFrame.dataset.state = handCount > 0 ? "active-detected" : "active";
+}
+
+/**
+ * Update the right-hand "What the AI Sees" inspector panel with current hand data.
+ */
+export function updateInspector(ui, hands, { wristRelative, selectedHandIndex }) {
+  const count = hands.length;
+  ui.handsCountDisplay.textContent = String(count);
+
+  // Update detection status badge
+  if (count > 0) {
+    const label = count === 1 ? "1 Hand Detected" : "2 Hands Detected";
+    setStatusPill(ui.detectionBadge, ui.detectionBadgeText, "status-active", label);
+  } else {
+    setStatusPill(ui.detectionBadge, ui.detectionBadgeText, "status-idle", "No Hand");
+  }
+
+  // Update mode label under Key Landmarks heading
+  if (wristRelative) {
+    ui.coordModeCaption.textContent = "Wrist-Relative (Wrist = 0.00)";
+    ui.coordModeCaption.classList.add("is-normalized");
+  } else {
+    ui.coordModeCaption.textContent = "Raw Normalized (0.00–1.00)";
+    ui.coordModeCaption.classList.remove("is-normalized");
+  }
+
+  // Render handedness chips
+  ui.handednessPills.replaceChildren();
+  if (count === 0) {
+    const emptyChip = document.createElement("span");
+    emptyChip.className = "hand-chip hand-chip-empty";
+    emptyChip.textContent = "None detected";
+    ui.handednessPills.appendChild(emptyChip);
+  } else {
+    hands.forEach((hand) => {
+      const chip = document.createElement("span");
+      const toneClass = hand.handedness === "Left" ? "hand-chip-left" : "hand-chip-right";
+      chip.className = `hand-chip ${toneClass}`;
+      const pct = Math.round((hand.score || 0) * 100);
+      chip.textContent = `${hand.handedness} (${pct}%)`;
+      ui.handednessPills.appendChild(chip);
+    });
+  }
+
+  // Show Hand 1 / Hand 2 selector only when 2 hands are visible
+  ui.handSelector.hidden = count < 2;
+  const activeIndex = Math.min(selectedHandIndex, Math.max(0, count - 1));
+  if (count >= 2) {
+    ui.handTabButtons.forEach((btn, idx) => {
+      const hand = hands[idx];
+      btn.textContent = hand ? `${hand.handedness}` : `Hand ${idx + 1}`;
+      btn.classList.toggle("is-active", idx === activeIndex);
+    });
+  }
+
+  // Update the 4-row coordinate readout table (#0, #4, #8, #12)
+  const inspectedHand = hands[activeIndex];
+  if (!inspectedHand) {
+    for (const { id } of INSPECTED_LANDMARKS) {
+      const cells = ui.coordsRows.get(id);
+      if (!cells) continue;
+      cells.x.textContent = "--";
+      cells.y.textContent = "--";
+      cells.z.textContent = "--";
+    }
+    return;
+  }
+
+  // First mirror X so coordinates match what the user sees on the mirrored canvas;
+  // then optionally subtract #0 Wrist to demonstrate position invariance.
+  const mirrored = mirrorLandmarksX(inspectedHand.rawLandmarks);
+  const displayLandmarks = wristRelative ? normalizeWristRelative(mirrored) : mirrored;
+
+  for (const { id } of INSPECTED_LANDMARKS) {
+    const pt = displayLandmarks[id];
+    const cells = ui.coordsRows.get(id);
+    if (!pt || !cells) continue;
+
+    cells.x.textContent = formatCoord(pt.x, wristRelative);
+    cells.y.textContent = formatCoord(pt.y, wristRelative);
+    cells.z.textContent = formatCoord(pt.z, wristRelative);
+  }
+}
