@@ -83,3 +83,30 @@ A browser-based AI experiment testing whether a lightweight custom neural networ
 #### Core AI Concept Demonstrated
 * **Temporal Sequence Data & Natural Variation:** Each clip captures 30 consecutive frames of wrist-relative hand geometry (~1 second of motion, no audio or face yet). Recording 10–20 takes of the same sign teaches the upcoming neural network to tolerate natural human variation (speed, slight hand tilt, distance from camera) rather than memorizing one frozen pose (preventing overfitting).
 
+---
+
+### \[Checkpoint 3\] Browser Persistence + The "Brain" (In-Browser Training & Live Inference)
+
+* **Date:** 2026-12-22
+* **Status:** Complete, Verified & Pushed to GitHub/Vercel
+* **Checkpoint Goal:** Add automatic browser persistence (`localStorage`) so custom classes and clips survive page refreshes, and build the in-browser TensorFlow.js neural network trainer + real-time Sign-to-Text prediction HUD.
+
+#### Libraries Installed
+* `@tensorflow/tfjs` — In-browser neural network training and inference directly on the user's device.
+
+#### Files Created / Modified
+* `src/dataset.js` *(updated)* — Added `localStorage` auto-save & auto-load (`sign-to-text-lab:dataset:v1`), 4-decimal coordinate rounding (`round4`) to shrink storage size by ~60%, `getTrainableClasses()` / `getTotalSamples()` helpers, and graceful `QuotaExceededError` handling.
+* `src/model.js` *(created)* — Implemented stratified 80% Training / 20% Validation splitting (`buildTrainValSplit`), a compact 1D-CNN sequence classifier (`Conv1D(32) → Dropout → Conv1D(64) → GlobalAveragePooling1D → Dense(32) → Softmax`) for `[30, 126]` hand motion sequences (`trainGestureModel`), and memory-safe live sliding-window inference (`predictSequence` wrapped in `tf.tidy`).
+* `index.html` & `src/styles.css` *(updated)* — Added `Auto-saved locally` badge in Data tab, updated header to Checkpoint 3, added **3. Brain** tab (dataset readiness, Epochs selector, Train Model button, Epoch / Train Loss / Val Accuracy tiles, Live Sign Prediction switch, Confidence Threshold slider defaulting to `75%`, animated per-class confidence bars, and plain-English AI Concept callout), plus the floating **Live Translation HUD** on the camera viewport.
+* `src/ui.js` & `src/main.js` *(updated)* — Wired TensorFlow.js training lifecycle, automatic GPU tensor disposal on re-training, rolling 30-frame live prediction buffer (inferring every 3 frames ≈ 10 predictions/sec), and idle hand timeout clearing.
+
+#### Verification
+* Production bundle built cleanly (`npm run build`, 0 errors).
+* Verified `trainGestureModel()` + `predictSequence()` end-to-end in Node on synthetic 30×126 gesture sequences: 80/20 split ran cleanly, trained in 5 epochs, and classified both test gestures with high confidence.
+
+#### Core AI Concepts Demonstrated
+* **State vs. Persistence:** Separating temporary in-memory JavaScript state (RAM) from durable browser storage (`localStorage`) so user data survives refreshes without needing a cloud backend.
+* **Stratified 80/20 Train/Validation Split:** Holding back 20% of clips per gesture as an unseen exam to measure true generalization instead of memorization (overfitting).
+* **1D Convolutional Sequence Classifier & Softmax Thresholding:** Detecting short motion motifs across a 30-frame window, converting scores to probabilities via Softmax, and filtering uncertain background movements with a configurable confidence threshold.
+
+

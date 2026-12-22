@@ -75,9 +75,27 @@ export function getUIElements() {
     recordedClipsHeading: document.getElementById("recorded-clips-heading"),
     recordedClipsList: document.getElementById("recorded-clips-list"),
     clearClassClipsBtn: document.getElementById("clear-class-clips-btn"),
+    storageStatusBadge: document.getElementById("storage-status-badge"),
     exportDatasetBtn: document.getElementById("export-dataset-btn"),
     importDatasetInput: document.getElementById("import-dataset-input"),
     clearDatasetBtn: document.getElementById("clear-dataset-btn"),
+
+    // Brain / Training & Live Inference UI (Checkpoint 3)
+    trainReadinessText: document.getElementById("train-readiness-text"),
+    epochsSelect: document.getElementById("epochs-select"),
+    trainModelBtn: document.getElementById("train-model-btn"),
+    trainStatus: document.getElementById("train-status"),
+    trainProgress: document.getElementById("train-progress"),
+    metricEpoch: document.getElementById("metric-epoch"),
+    metricLoss: document.getElementById("metric-loss"),
+    metricValAcc: document.getElementById("metric-val-acc"),
+    livePredictToggle: document.getElementById("live-predict-toggle"),
+    thresholdSlider: document.getElementById("threshold-slider"),
+    thresholdValue: document.getElementById("threshold-value"),
+    confidenceBars: document.getElementById("confidence-bars"),
+    predictionHud: document.getElementById("prediction-hud"),
+    predictionHudLabel: document.getElementById("prediction-hud-label"),
+    predictionHudConf: document.getElementById("prediction-hud-conf"),
   };
 }
 
@@ -326,5 +344,127 @@ export function renderSelectedClassClips(ui, dataset, selectedClass, isRecording
     pill.appendChild(removeBtn);
     ui.recordedClipsList.appendChild(pill);
   }
+}
+
+/**
+ * Reflect localStorage auto-save status in the Dataset Storage card.
+ */
+export function updateStorageBadge(ui, dataset) {
+  if (!ui.storageStatusBadge) return;
+  if (dataset.lastSaveStatus === "quota_error") {
+    ui.storageStatusBadge.textContent = "Storage full — Export JSON";
+    ui.storageStatusBadge.classList.add("is-warning");
+  } else {
+    ui.storageStatusBadge.textContent = "Auto-saved locally";
+    ui.storageStatusBadge.classList.remove("is-warning");
+  }
+}
+
+/**
+ * Update the Brain tab's dataset readiness summary and Train button enabled state.
+ */
+export function updateTrainReadiness(ui, dataset, isTraining) {
+  const trainable = dataset.getTrainableClasses(2);
+  const trainableClips = trainable.reduce((sum, c) => sum + dataset.getSampleCount(c), 0);
+
+  if (trainable.length < 2) {
+    ui.trainReadinessText.textContent = "Need ≥ 2 gestures with ≥ 2 clips each";
+    ui.trainReadinessText.classList.remove("is-normalized");
+    ui.trainModelBtn.disabled = true;
+  } else {
+    ui.trainReadinessText.textContent = `${trainable.length} gestures · ${trainableClips} clips ready (80/20 split)`;
+    ui.trainReadinessText.classList.add("is-normalized");
+    ui.trainModelBtn.disabled = isTraining;
+  }
+}
+
+/**
+ * Update live training progress bar and Epoch / Loss / Validation Accuracy tiles.
+ */
+export function updateTrainingMetrics(ui, { epoch, totalEpochs, loss, valAcc }) {
+  const pct = totalEpochs > 0 ? (epoch / totalEpochs) * 100 : 0;
+  ui.trainProgress.style.width = `${pct}%`;
+  ui.metricEpoch.textContent = `${epoch} / ${totalEpochs}`;
+  ui.metricLoss.textContent = loss.toFixed(3);
+  ui.metricValAcc.textContent = `${Math.round(valAcc * 100)}%`;
+}
+
+/**
+ * Update the Live Prediction HUD (floating over the camera) and animated confidence bars.
+ */
+export function updateLivePredictionUI(ui, prediction, { isPredicting, threshold, labels }) {
+  ui.predictionHud.hidden = !isPredicting;
+
+  if (!isPredicting) {
+    ui.predictionHud.classList.remove("is-confident");
+    return;
+  }
+
+  // No prediction yet (either waiting for hand or filling the first 30-frame window)
+  if (!prediction) {
+    ui.predictionHud.classList.remove("is-confident");
+    ui.predictionHudLabel.textContent = "Listening…";
+    ui.predictionHudConf.textContent = "--%";
+    renderConfidenceBars(
+      ui,
+      (labels || []).map((label) => ({ label, confidence: 0 })),
+      threshold
+    );
+    return;
+  }
+
+  const pct = Math.round(prediction.topConfidence * 100);
+  const meetsThreshold = prediction.topConfidence >= threshold;
+
+  ui.predictionHud.classList.toggle("is-confident", meetsThreshold);
+  ui.predictionHudLabel.textContent = meetsThreshold ? prediction.topLabel : "Uncertain";
+  ui.predictionHudConf.textContent = `${pct}%`;
+
+  renderConfidenceBars(ui, prediction.scores, threshold);
+}
+
+function renderConfidenceBars(ui, scores, threshold) {
+  if (!scores || scores.length === 0) {
+    ui.confidenceBars.innerHTML =
+      '<p class="empty-hint">Train the model above to see live gesture probabilities here.</p>';
+    return;
+  }
+
+  ui.confidenceBars.replaceChildren();
+
+  scores.forEach((item, idx) => {
+    const pct = Math.round(item.confidence * 100);
+    const isTop = idx === 0 && item.confidence >= threshold;
+
+    const row = document.createElement("div");
+    row.className = `conf-row ${isTop ? "is-top" : ""}`;
+
+    const header = document.createElement("div");
+    header.className = "conf-row-header";
+
+    const labelEl = document.createElement("span");
+    labelEl.className = "conf-label";
+    labelEl.textContent = item.label;
+
+    const pctEl = document.createElement("span");
+    pctEl.className = "conf-pct mono";
+    pctEl.textContent = `${pct}%`;
+
+    header.appendChild(labelEl);
+    header.appendChild(pctEl);
+
+    const track = document.createElement("div");
+    track.className = "conf-track";
+
+    const fill = document.createElement("div");
+    fill.className = "conf-fill";
+    fill.style.width = `${pct}%`;
+
+    track.appendChild(fill);
+    row.appendChild(header);
+    row.appendChild(track);
+
+    ui.confidenceBars.appendChild(row);
+  });
 }
 

@@ -13,12 +13,21 @@ import { createHandLandmarker, detectHandsOnFrame } from "./handTracker.js";
 import { clearCanvas, observeCanvasSize, renderFrame } from "./renderer.js";
 import { GestureDataset, extractFeatureVector } from "./dataset.js";
 import {
+  SEQUENCE_LENGTH,
+  predictSequence,
+  trainGestureModel,
+} from "./model.js";
+import {
   getUIElements,
   setAppViewState,
   updateHudTelemetry,
   updateInspector,
   renderDatasetClasses,
   renderSelectedClassClips,
+  updateStorageBadge,
+  updateTrainReadiness,
+  updateTrainingMetrics,
+  updateLivePredictionUI,
 } from "./ui.js";
 
 // Progressive enhancement for <input type="checkbox" switch> on browsers without native support
@@ -58,12 +67,22 @@ const state = {
   wristRelative: false,
   showLandmarkIds: false,
 
-  // Dataset Recording State
+  // Dataset Recording State (Checkpoint 2)
   selectedClass: null,
   isRecording: false,
   isCountingDown: false,
   recordBuffer: [], // Will hold 30 frames
-  FRAMES_PER_SEQUENCE: 30
+  FRAMES_PER_SEQUENCE: SEQUENCE_LENGTH,
+
+  // Neural Network Training & Live Inference State (Checkpoint 3)
+  trainedModel: null,
+  trainedLabels: [],
+  isTraining: false,
+  isLivePredicting: false,
+  confidenceThreshold: 0.75,
+  liveFrameBuffer: [], // Rolling 30-frame sliding window for real-time sign prediction
+  framesSinceLastPredict: 0,
+  emptyHandFrames: 0,
 };
 
 /**
@@ -215,6 +234,56 @@ function processVideoLoop(nowMs) {
         stopRecording();
       }
     }
+
+    // -------------------------------------------------------------
+    // LIVE INFERENCE ENGINE (Checkpoint 3)
+    // -------------------------------------------------------------
+    if (
+      state.isLivePredicting &&
+      state.trainedModel &&
+      !state.isRecording &&
+      !state.isTraining
+    ) {
+      if (hands.length > 0) {
+        state.emptyHandFrames = 0;
+
+        // Maintain a rolling 30-frame window of wrist-relative hand geometry
+        state.liveFrameBuffer.push(extractFeatureVector(hands));
+        if (state.liveFrameBuffer.length > SEQUENCE_LENGTH) {
+          state.liveFrameBuffer.shift();
+        }
+
+        // Run inference every 3 new frames (~10 predictions/sec) once the window is full
+        state.framesSinceLastPredict += 1;
+        if (
+          state.liveFrameBuffer.length === SEQUENCE_LENGTH &&
+          state.framesSinceLastPredict >= 3
+        ) {
+          state.framesSinceLastPredict = 0;
+          const prediction = predictSequence(
+            state.trainedModel,
+            state.trainedLabels,
+            state.liveFrameBuffer
+          );
+          updateLivePredictionUI(ui, prediction, {
+            isPredicting: true,
+            threshold: state.confidenceThreshold,
+            labels: state.trainedLabels,
+          });
+        }
+      } else {
+        // If no hands are visible for ~0.5s, clear stale frames so old guesses don't stick
+        state.emptyHandFrames += 1;
+        if (state.emptyHandFrames === 15) {
+          state.liveFrameBuffer = [];
+          updateLivePredictionUI(ui, null, {
+            isPredicting: true,
+            threshold: state.confidenceThreshold,
+            labels: state.trainedLabels,
+          });
+        }
+      }
+    }
   }
 
   // Paint the mirrored webcam feed + skeletal overlay onto the canvas
@@ -292,6 +361,73 @@ function refreshClassesList() {
     dataset.removeSequenceAt(state.selectedClass, clipIndex);
     refreshClassesList();
   });
+
+  updateStorageBadge(ui, dataset);
+  updateTrainReadiness(ui, dataset, state.isTraining);
+}
+
+// ============================================================================
+// Neural Network Training Lifecycle (Checkpoint 3)
+// ============================================================================
+
+async function startModelTraining() {
+  if (state.isTraining || state.isRecording) return;
+
+  state.isTraining = true;
+  state.isLivePredicting = false;
+  ui.livePredictToggle.checked = false;
+  ui.livePredictToggle.disabled = true;
+  ui.trainModelBtn.disabled = true;
+  ui.trainStatus.textContent = "Training…";
+  ui.trainProgress.style.width = "0%";
+  ui.trainProgress.style.background = "var(--accent-cyan)";
+  updateLivePredictionUI(ui, null, {
+    isPredicting: false,
+    threshold: state.confidenceThreshold,
+    labels: state.trainedLabels,
+  });
+
+  // Dispose any previously trained model to free GPU memory cleanly
+  if (state.trainedModel) {
+    state.trainedModel.dispose();
+    state.trainedModel = null;
+  }
+
+  const epochs = Number(ui.epochsSelect.value) || 30;
+
+  try {
+    const result = await trainGestureModel(dataset, {
+      epochs,
+      onEpochEnd: (metrics) => {
+        updateTrainingMetrics(ui, metrics);
+        ui.trainStatus.textContent = `Epoch ${metrics.epoch}/${metrics.totalEpochs}`;
+      },
+    });
+
+    state.trainedModel = result.model;
+    state.trainedLabels = result.labels;
+    state.liveFrameBuffer = [];
+    state.framesSinceLastPredict = 0;
+
+    ui.trainProgress.style.background = "var(--status-emerald)";
+    ui.trainStatus.textContent = `Trained (${result.trainCount} train / ${result.valCount} val)`;
+
+    // Automatically turn on Live Sign Prediction so the user can test right away!
+    ui.livePredictToggle.disabled = false;
+    ui.livePredictToggle.checked = true;
+    state.isLivePredicting = true;
+    updateLivePredictionUI(ui, null, {
+      isPredicting: true,
+      threshold: state.confidenceThreshold,
+      labels: state.trainedLabels,
+    });
+  } catch (err) {
+    console.error("Model training failed:", err);
+    ui.trainStatus.textContent = err?.message || "Training failed";
+  } finally {
+    state.isTraining = false;
+    updateTrainReadiness(ui, dataset, state.isTraining);
+  }
 }
 
 // ============================================================================
@@ -412,6 +548,28 @@ ui.clearDatasetBtn.addEventListener("click", () => {
     ui.recordBtn.disabled = true;
     refreshClassesList();
   }
+});
+
+// --- Brain / Training & Live Inference Wiring (Checkpoint 3) ---
+ui.trainModelBtn.addEventListener("click", () => {
+  startModelTraining();
+});
+
+ui.livePredictToggle.addEventListener("change", (event) => {
+  state.isLivePredicting = event.target.checked && Boolean(state.trainedModel);
+  state.liveFrameBuffer = [];
+  state.framesSinceLastPredict = 0;
+  updateLivePredictionUI(ui, null, {
+    isPredicting: state.isLivePredicting,
+    threshold: state.confidenceThreshold,
+    labels: state.trainedLabels,
+  });
+});
+
+ui.thresholdSlider.addEventListener("input", (event) => {
+  const pct = Number(event.target.value) || 75;
+  state.confidenceThreshold = pct / 100;
+  ui.thresholdValue.textContent = `${pct}%`;
 });
 
 // Clean up webcam stream if the user closes or refreshes the tab

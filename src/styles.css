@@ -189,6 +189,16 @@ body {
   font-weight: 700;
 }
 
+.roadmap-step.is-done {
+  color: var(--status-emerald);
+}
+
+.roadmap-step.is-done .step-num {
+  background: var(--status-emerald-bg);
+  color: var(--status-emerald);
+  border: 1px solid var(--status-emerald-border);
+}
+
 /* Buttons */
 .btn {
   appearance: none;
@@ -1112,6 +1122,214 @@ input[type="checkbox"][switch]:focus-visible {
 .btn-upload {
   cursor: pointer;
   margin: 0;
+}
+
+.storage-badge {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--status-emerald);
+  background: var(--status-emerald-bg);
+  border: 1px solid var(--status-emerald-border);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.storage-badge.is-warning {
+  color: var(--accent-amber);
+  background: var(--accent-amber-soft);
+  border-color: var(--accent-amber-border);
+}
+
+/* ==========================================================================
+   Checkpoint 3: Live Prediction HUD & Brain Tab Styles
+   ========================================================================== */
+
+.prediction-hud {
+  position: absolute;
+  bottom: 14px;
+  right: 14px;
+  z-index: 3;
+  min-width: 190px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(11, 15, 23, 0.82);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.prediction-hud[hidden] {
+  display: none;
+}
+
+.prediction-hud.is-confident {
+  border-color: var(--status-emerald-border);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.2), 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.prediction-eyebrow {
+  display: block;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  margin-bottom: 3px;
+}
+
+.prediction-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.prediction-word {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.prediction-hud.is-confident .prediction-word {
+  color: var(--status-emerald);
+}
+
+.prediction-conf {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.prediction-hud.is-confident .prediction-conf {
+  color: var(--accent-cyan);
+}
+
+.epochs-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.select-input {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.metric-tile {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.metric-value {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.threshold-control {
+  margin-bottom: 12px;
+}
+
+.threshold-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.threshold-val {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent-cyan);
+}
+
+.range-slider {
+  width: 100%;
+  accent-color: var(--accent-cyan);
+  cursor: pointer;
+}
+
+.confidence-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.empty-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 10px 6px;
+}
+
+.conf-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.conf-row-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+}
+
+.conf-label {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.conf-row.is-top .conf-label {
+  color: var(--status-emerald);
+}
+
+.conf-pct {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.conf-row.is-top .conf-pct {
+  color: var(--accent-cyan);
+  font-weight: 600;
+}
+
+.conf-track {
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.conf-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: rgba(34, 211, 238, 0.45);
+  transition: width 120ms ease-out, background-color 150ms ease;
+}
+
+.conf-row.is-top .conf-fill {
+  background: var(--status-emerald);
 }
 
 @media (max-width: 1080px) {

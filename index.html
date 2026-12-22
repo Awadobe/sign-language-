@@ -27,22 +27,22 @@
           </div>
           <div class="brand-copy">
             <h1>Sign-to-Text Lab</h1>
-            <span class="checkpoint-pill">Checkpoint 1 &middot; Live Landmark Extraction</span>
+            <span class="checkpoint-pill">Checkpoint 3 &middot; Training &amp; Live Inference</span>
           </div>
         </div>
 
         <!-- Subtle 4-Checkpoint Roadmap Strip -->
         <nav class="roadmap-strip" aria-label="Project checkpoint roadmap">
           <ol class="roadmap-list">
-            <li class="roadmap-step is-active" aria-current="step">
+            <li class="roadmap-step is-done">
               <span class="step-num">1</span>
               <span class="step-label">Eyes</span>
             </li>
-            <li class="roadmap-step">
+            <li class="roadmap-step is-done">
               <span class="step-num">2</span>
               <span class="step-label">Data</span>
             </li>
-            <li class="roadmap-step">
+            <li class="roadmap-step is-active" aria-current="step">
               <span class="step-num">3</span>
               <span class="step-label">Brain</span>
             </li>
@@ -110,6 +110,15 @@
               </span>
             </div>
 
+            <!-- Bottom-right floating Live Prediction HUD (Checkpoint 3) -->
+            <div id="prediction-hud" class="prediction-hud" hidden aria-live="polite">
+              <span class="prediction-eyebrow">Live Translation</span>
+              <div class="prediction-main">
+                <span id="prediction-hud-label" class="prediction-word">Listening…</span>
+                <span id="prediction-hud-conf" class="prediction-conf mono">--%</span>
+              </div>
+            </div>
+
             <!-- Overlay State: Idle / Loading / Permission Error -->
             <div id="stage-overlay" class="stage-overlay" role="status" aria-live="polite">
               <div id="overlay-loading" class="overlay-card" hidden>
@@ -161,8 +170,9 @@
 
           <!-- Tab Navigation -->
           <nav class="panel-tabs" aria-label="Inspector Tabs">
-            <button class="tab-btn is-active" data-target="tab-inspector">1. Eyes (Inspector)</button>
-            <button class="tab-btn" data-target="tab-dataset">2. Data (Recorder)</button>
+            <button class="tab-btn is-active" data-target="tab-inspector">1. Eyes</button>
+            <button class="tab-btn" data-target="tab-dataset">2. Data</button>
+            <button class="tab-btn" data-target="tab-brain">3. Brain</button>
           </nav>
 
           <!-- TAB 1: INSPECTOR (The "Eyes") -->
@@ -327,8 +337,11 @@
             </section>
 
             <section class="inspector-card">
-              <h3>Dataset Storage</h3>
-              <p class="toggle-desc" style="margin-top:-5px; margin-bottom:10px;">Export your data to a JSON file to save your progress.</p>
+              <div class="card-header-inline" style="margin-bottom: 6px;">
+                <h3>Dataset Storage</h3>
+                <span id="storage-status-badge" class="storage-badge">Auto-saved locally</span>
+              </div>
+              <p class="toggle-desc" style="margin-top:0; margin-bottom:10px;">Your classes and clips auto-save in this browser. Export JSON anytime for a portable backup.</p>
               <div class="storage-controls">
                 <button id="export-dataset-btn" class="btn btn-primary">Export JSON</button>
                 <label class="btn btn-primary btn-upload">
@@ -337,6 +350,90 @@
                 </label>
                 <button id="clear-dataset-btn" class="btn btn-danger" style="margin-left:auto;">Clear All</button>
               </div>
+            </section>
+          </div>
+
+          <!-- TAB 3: BRAIN (In-Browser Training & Live Inference) -->
+          <div id="tab-brain" class="tab-pane" hidden>
+            <section class="inspector-card">
+              <div class="card-header-inline">
+                <div>
+                  <h3>Train Neural Network</h3>
+                  <span id="train-readiness-text" class="mode-tag">Need ≥ 2 gestures with ≥ 2 clips each</span>
+                </div>
+                <label class="epochs-picker" for="epochs-select">
+                  <span>Epochs</span>
+                  <select id="epochs-select" class="select-input mono">
+                    <option value="20">20</option>
+                    <option value="30" selected>30</option>
+                    <option value="50">50</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="record-controls">
+                <button id="train-model-btn" class="btn btn-primary" type="button" disabled>
+                  Train Model (80/20 Split)
+                </button>
+                <div id="train-status" class="record-status mono">Untrained</div>
+              </div>
+
+              <div class="progress-bar-container" style="margin-bottom: 12px;">
+                <div id="train-progress" class="progress-bar-fill" style="width: 0%;"></div>
+              </div>
+
+              <!-- Live Training Metrics -->
+              <div class="metrics-grid">
+                <div class="metric-tile">
+                  <span class="meta-label">Epoch</span>
+                  <span id="metric-epoch" class="metric-value mono">-- / --</span>
+                </div>
+                <div class="metric-tile">
+                  <span class="meta-label">Train Loss</span>
+                  <span id="metric-loss" class="metric-value mono">--</span>
+                </div>
+                <div class="metric-tile">
+                  <span class="meta-label">Val Accuracy</span>
+                  <span id="metric-val-acc" class="metric-value mono">--</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- Live Prediction Controls & Confidence Bars -->
+            <section class="inspector-card">
+              <div class="toggle-row" style="margin-bottom: 12px;">
+                <label class="toggle-label" for="live-predict-toggle">
+                  <span class="toggle-title">Live Sign Prediction</span>
+                  <span class="toggle-desc">Classify your 30-frame rolling hand motion in real time</span>
+                </label>
+                <input id="live-predict-toggle" type="checkbox" switch disabled />
+              </div>
+
+              <div class="divider" role="separator" style="margin-bottom: 12px;"></div>
+
+              <div class="threshold-control">
+                <div class="threshold-header">
+                  <label for="threshold-slider" class="toggle-title" style="font-size: 0.8rem;">Confidence Threshold</label>
+                  <span id="threshold-value" class="mono threshold-val">75%</span>
+                </div>
+                <input id="threshold-slider" class="range-slider" type="range" min="50" max="95" step="1" value="75" />
+              </div>
+
+              <div id="confidence-bars" class="confidence-bars">
+                <p class="empty-hint">Train the model above to see live gesture probabilities here.</p>
+              </div>
+            </section>
+
+            <!-- Plain-English ML Learning Callout -->
+            <section class="callout-card" aria-label="How the neural network learns">
+              <div class="callout-header">
+                <span class="callout-badge">AI Concept</span>
+                <h3>80/20 Split, Loss &amp; Confidence</h3>
+              </div>
+              <p>
+                We automatically hold back <strong>20% of your clips</strong> as an unseen "final exam" (Validation) while the AI studies the other 80%.
+                As <strong>Loss</strong> drops toward <code class="mono">0.00</code> and <strong>Val Accuracy</strong> rises toward <code class="mono">100%</code>, your model is genuinely learning the motion—and the <strong>Confidence Threshold</strong> filters out low-certainty guesses.
+              </p>
             </section>
           </div>
 
