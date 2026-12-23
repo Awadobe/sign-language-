@@ -17,6 +17,9 @@ import * as tf from "@tensorflow/tfjs";
 export const SEQUENCE_LENGTH = 60; // ~2.0 seconds at 30 FPS for full arm/chest-to-hand signs
 export const FEATURE_SIZE = 126;
 
+const BRAIN_MODEL_KEY = "indexeddb://sign-to-text-lab-brain-v1";
+const BRAIN_META_KEY = "sign-to-text-lab:brain-meta:v1";
+
 /**
  * Resample any recorded sequence (e.g., an older 30-frame clip) to `targetLength`
  * frames using nearest-neighbor time indexing.
@@ -332,4 +335,61 @@ export function predictSequence(model, labels, frameBuffer) {
     topConfidence: scores[0]?.confidence ?? 0,
     scores,
   };
+}
+
+/**
+ * Persist the trained TensorFlow.js neural network into the browser's IndexedDB
+ * (overwriting the single saved slot so storage never piles up).
+ *
+ * MEMORY FOOTPRINT:
+ * Our compact 1D-CNN has ~32,700 float32 weights ≈ 130 KB (~0.13 MB)—smaller than
+ * a single smartphone photo and stored on disk in IndexedDB (not active RAM).
+ */
+export async function saveTrainedBrain(model, labels, meta = {}) {
+  try {
+    await model.save(BRAIN_MODEL_KEY);
+    const payload = {
+      labels,
+      valAcc: meta.valAcc ?? null,
+      trainCount: meta.trainCount ?? null,
+      valCount: meta.valCount ?? null,
+      savedAt: new Date().toISOString(),
+    };
+    window.localStorage.setItem(BRAIN_META_KEY, JSON.stringify(payload));
+    return true;
+  } catch (err) {
+    console.warn("Could not save trained brain to IndexedDB:", err);
+    return false;
+  }
+}
+
+/**
+ * Reload a previously saved neural network from IndexedDB on page load so live
+ * translation works instantly without re-training.
+ */
+export async function loadTrainedBrain() {
+  try {
+    const rawMeta = window.localStorage.getItem(BRAIN_META_KEY);
+    if (!rawMeta) return null;
+    const meta = JSON.parse(rawMeta);
+    if (!Array.isArray(meta.labels) || meta.labels.length < 2) return null;
+
+    const model = await tf.loadLayersModel(BRAIN_MODEL_KEY);
+    return { model, labels: meta.labels, meta };
+  } catch (err) {
+    // No saved model yet or browser cleared IndexedDB — start cleanly without error
+    return null;
+  }
+}
+
+/**
+ * Remove the saved neural network from IndexedDB and clear its metadata.
+ */
+export async function clearTrainedBrain() {
+  try {
+    window.localStorage.removeItem(BRAIN_META_KEY);
+    await tf.io.removeModel(BRAIN_MODEL_KEY);
+  } catch {
+    // Ignore if no model was stored yet
+  }
 }

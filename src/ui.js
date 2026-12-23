@@ -86,6 +86,7 @@ export function getUIElements() {
     trainReadinessText: document.getElementById("train-readiness-text"),
     epochsSelect: document.getElementById("epochs-select"),
     trainModelBtn: document.getElementById("train-model-btn"),
+    clearBrainBtn: document.getElementById("clear-brain-btn"),
     trainStatus: document.getElementById("train-status"),
     trainProgress: document.getElementById("train-progress"),
     metricEpoch: document.getElementById("metric-epoch"),
@@ -98,6 +99,12 @@ export function getUIElements() {
     predictionHud: document.getElementById("prediction-hud"),
     predictionHudLabel: document.getElementById("prediction-hud-label"),
     predictionHudConf: document.getElementById("prediction-hud-conf"),
+
+    // Translated Sentence Strip UI
+    sentenceOutput: document.getElementById("sentence-output"),
+    sentenceSpeakBtn: document.getElementById("sentence-speak-btn"),
+    sentenceUndoBtn: document.getElementById("sentence-undo-btn"),
+    sentenceClearBtn: document.getElementById("sentence-clear-btn"),
   };
 }
 
@@ -467,6 +474,35 @@ function renderConfidenceBars(ui, scores, threshold) {
     row.appendChild(track);
 
     ui.confidenceBars.appendChild(row);
+  });
+}
+
+/**
+ * Render the Live Translated Sentence Strip (chains recognized words into a phrase).
+ */
+export function renderSentenceStrip(ui, words, hasTrainedBrain) {
+  const hasWords = words.length > 0;
+  ui.sentenceSpeakBtn.disabled = !hasWords || !("speechSynthesis" in window);
+  ui.sentenceUndoBtn.disabled = !hasWords;
+  ui.sentenceClearBtn.disabled = !hasWords;
+
+  ui.sentenceOutput.replaceChildren();
+
+  if (!hasWords) {
+    const placeholder = document.createElement("span");
+    placeholder.className = "sentence-placeholder";
+    placeholder.textContent = hasTrainedBrain
+      ? "Brain is ready — sign words in front of the camera to build a sentence…"
+      : "Train or load your Brain, then sign words to build a sentence here…";
+    ui.sentenceOutput.appendChild(placeholder);
+    return;
+  }
+
+  words.forEach((word, idx) => {
+    const chip = document.createElement("span");
+    chip.className = `sentence-word-chip ${idx === words.length - 1 ? "is-latest" : ""}`;
+    chip.textContent = word;
+    ui.sentenceOutput.appendChild(chip);
   });
 }
 

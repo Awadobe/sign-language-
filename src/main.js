@@ -14,7 +14,10 @@ import { clearCanvas, observeCanvasSize, renderFrame } from "./renderer.js";
 import { GestureDataset, extractFeatureVector } from "./dataset.js";
 import {
   SEQUENCE_LENGTH,
+  clearTrainedBrain,
+  loadTrainedBrain,
   predictSequence,
+  saveTrainedBrain,
   trainGestureModel,
 } from "./model.js";
 import {
@@ -28,6 +31,7 @@ import {
   updateTrainReadiness,
   updateTrainingMetrics,
   updateLivePredictionUI,
+  renderSentenceStrip,
 } from "./ui.js";
 
 // Progressive enhancement for <input type="checkbox" switch> on browsers without native support
@@ -80,9 +84,16 @@ const state = {
   isTraining: false,
   isLivePredicting: false,
   confidenceThreshold: 0.75,
-  liveFrameBuffer: [], // Rolling 30-frame sliding window for real-time sign prediction
+  liveFrameBuffer: [], // Rolling 60-frame sliding window for real-time sign prediction
   framesSinceLastPredict: 0,
   emptyHandFrames: 0,
+
+  // Live Sentence Strip State (anti-spam stability & cooldown)
+  sentenceWords: [],
+  candidateLabel: null,
+  candidateStreak: 0,
+  lastAppendedWord: null,
+  lastAppendedTime: 0,
 };
 
 /**
@@ -270,12 +281,17 @@ function processVideoLoop(nowMs) {
             threshold: state.confidenceThreshold,
             labels: state.trainedLabels,
           });
+          handleSentenceAppend(prediction);
         }
       } else {
         // If no hands are visible for ~0.5s, clear stale frames so old guesses don't stick
+        // and allow the next sign to cleanly append even if it's the same word
         state.emptyHandFrames += 1;
         if (state.emptyHandFrames === 15) {
           state.liveFrameBuffer = [];
+          state.candidateLabel = null;
+          state.candidateStreak = 0;
+          state.lastAppendedWord = null;
           updateLivePredictionUI(ui, null, {
             isPredicting: true,
             threshold: state.confidenceThreshold,
@@ -413,8 +429,18 @@ async function startModelTraining() {
     state.liveFrameBuffer = [];
     state.framesSinceLastPredict = 0;
 
+    // Auto-save the trained brain (~130 KB) into browser IndexedDB for instant reload
+    const saved = await saveTrainedBrain(result.model, result.labels, {
+      valAcc: result.finalValAcc,
+      trainCount: result.trainCount,
+      valCount: result.valCount,
+    });
+
     ui.trainProgress.style.background = "var(--status-emerald)";
-    ui.trainStatus.textContent = `Trained (${result.trainCount} train / ${result.valCount} val)`;
+    ui.trainStatus.textContent = saved
+      ? `Saved (${result.trainCount} train / ${result.valCount} val)`
+      : `Trained (${result.trainCount} train / ${result.valCount} val)`;
+    ui.clearBrainBtn.hidden = false;
 
     // Automatically turn on Live Sign Prediction so the user can test right away!
     ui.livePredictToggle.disabled = false;
@@ -425,6 +451,7 @@ async function startModelTraining() {
       threshold: state.confidenceThreshold,
       labels: state.trainedLabels,
     });
+    renderSentenceStrip(ui, state.sentenceWords, true);
   } catch (err) {
     console.error("Model training failed:", err);
     ui.trainStatus.textContent = err?.message || "Training failed";
@@ -432,6 +459,76 @@ async function startModelTraining() {
     state.isTraining = false;
     updateTrainReadiness(ui, dataset, state.isTraining);
   }
+}
+
+/**
+ * Stability-filtered Sentence Builder:
+ * Requires 2 consecutive confident predictions (~0.3s) to prevent 1-frame flickers,
+ * and uses a 2.5s duplicate cooldown so holding a sign doesn't spam repeated words.
+ */
+function handleSentenceAppend(prediction) {
+  if (!prediction || prediction.topConfidence < state.confidenceThreshold) {
+    state.candidateLabel = null;
+    state.candidateStreak = 0;
+    return;
+  }
+
+  const label = prediction.topLabel;
+  if (label === state.candidateLabel) {
+    state.candidateStreak += 1;
+  } else {
+    state.candidateLabel = label;
+    state.candidateStreak = 1;
+  }
+
+  if (state.candidateStreak === 2) {
+    const now = Date.now();
+    const isDifferentWord = label !== state.lastAppendedWord;
+    const cooldownPassed = now - state.lastAppendedTime > 2500;
+
+    if (isDifferentWord || cooldownPassed) {
+      state.sentenceWords.push(label);
+      if (state.sentenceWords.length > 24) {
+        state.sentenceWords.shift();
+      }
+      state.lastAppendedWord = label;
+      state.lastAppendedTime = now;
+      renderSentenceStrip(ui, state.sentenceWords, Boolean(state.trainedModel));
+    }
+  }
+}
+
+/**
+ * On startup, check IndexedDB for a previously trained brain so live translation
+ * is ready immediately without having to click Train again.
+ */
+async function restoreSavedBrain() {
+  const loaded = await loadTrainedBrain();
+  if (!loaded) {
+    renderSentenceStrip(ui, state.sentenceWords, false);
+    return;
+  }
+
+  state.trainedModel = loaded.model;
+  state.trainedLabels = loaded.labels;
+  state.isLivePredicting = true;
+
+  ui.trainStatus.textContent = `Loaded saved brain (${loaded.labels.length} signs)`;
+  ui.trainProgress.style.width = "100%";
+  ui.trainProgress.style.background = "var(--status-emerald)";
+  if (typeof loaded.meta?.valAcc === "number") {
+    ui.metricValAcc.textContent = `${Math.round(loaded.meta.valAcc * 100)}%`;
+  }
+  ui.clearBrainBtn.hidden = false;
+  ui.livePredictToggle.disabled = false;
+  ui.livePredictToggle.checked = true;
+
+  updateLivePredictionUI(ui, null, {
+    isPredicting: true,
+    threshold: state.confidenceThreshold,
+    labels: state.trainedLabels,
+  });
+  renderSentenceStrip(ui, state.sentenceWords, true);
 }
 
 // ============================================================================
@@ -571,6 +668,60 @@ ui.trainModelBtn.addEventListener("click", () => {
   startModelTraining();
 });
 
+ui.clearBrainBtn.addEventListener("click", async () => {
+  if (!confirm("Delete the saved neural network from this browser? (Your recorded dataset clips will be kept.)")) {
+    return;
+  }
+  if (state.trainedModel) {
+    state.trainedModel.dispose();
+    state.trainedModel = null;
+  }
+  state.trainedLabels = [];
+  state.isLivePredicting = false;
+  state.liveFrameBuffer = [];
+  await clearTrainedBrain();
+
+  ui.clearBrainBtn.hidden = true;
+  ui.livePredictToggle.checked = false;
+  ui.livePredictToggle.disabled = true;
+  ui.trainStatus.textContent = "Untrained";
+  ui.trainProgress.style.width = "0%";
+  ui.metricEpoch.textContent = "-- / --";
+  ui.metricLoss.textContent = "--";
+  ui.metricValAcc.textContent = "--";
+
+  updateLivePredictionUI(ui, null, {
+    isPredicting: false,
+    threshold: state.confidenceThreshold,
+    labels: [],
+  });
+  renderSentenceStrip(ui, state.sentenceWords, false);
+});
+
+// --- Sentence Strip Controls (Speak, Undo, Clear) ---
+ui.sentenceSpeakBtn.addEventListener("click", () => {
+  if (state.sentenceWords.length === 0 || !("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(state.sentenceWords.join(" "));
+  utterance.rate = 0.98;
+  window.speechSynthesis.speak(utterance);
+});
+
+ui.sentenceUndoBtn.addEventListener("click", () => {
+  if (state.sentenceWords.length === 0) return;
+  state.sentenceWords.pop();
+  state.lastAppendedWord = state.sentenceWords[state.sentenceWords.length - 1] || null;
+  renderSentenceStrip(ui, state.sentenceWords, Boolean(state.trainedModel));
+});
+
+ui.sentenceClearBtn.addEventListener("click", () => {
+  state.sentenceWords = [];
+  state.lastAppendedWord = null;
+  state.candidateLabel = null;
+  state.candidateStreak = 0;
+  renderSentenceStrip(ui, state.sentenceWords, Boolean(state.trainedModel));
+});
+
 ui.livePredictToggle.addEventListener("change", (event) => {
   state.isLivePredicting = event.target.checked && Boolean(state.trainedModel);
   state.liveFrameBuffer = [];
@@ -593,8 +744,9 @@ window.addEventListener("beforeunload", () => {
   stopWebcam(state.mediaStream, videoEl);
 });
 
-// Initialize Dataset UI
+// Initialize Dataset UI & restore any saved neural network from IndexedDB
 refreshClassesList();
+restoreSavedBrain();
 
 // Automatically kick off model loading & camera setup when the studio opens
 startSession();

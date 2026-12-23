@@ -161,6 +161,30 @@
               </div>
             </div>
           </div>
+
+          <!-- Live Translated Sentence Strip (chains signed words into a readable sentence) -->
+          <section class="sentence-strip" aria-label="Translated sign language sentence">
+            <div class="sentence-header">
+              <div class="sentence-title-group">
+                <span class="eyebrow">Translated Sentence</span>
+                <span id="sentence-hint" class="sentence-sub">Sign multiple words in sequence to build a readable phrase</span>
+              </div>
+              <div class="sentence-actions">
+                <button id="sentence-speak-btn" class="btn btn-secondary btn-sm" type="button" disabled title="Read the translated sentence out loud">
+                  Speak
+                </button>
+                <button id="sentence-undo-btn" class="btn btn-secondary btn-sm" type="button" disabled title="Remove last word">
+                  Undo
+                </button>
+                <button id="sentence-clear-btn" class="btn btn-danger btn-sm" type="button" disabled title="Clear sentence">
+                  Clear
+                </button>
+              </div>
+            </div>
+            <div id="sentence-output" class="sentence-output" aria-live="polite">
+              <span class="sentence-placeholder">Train or load your Brain, then sign words to build a sentence here…</span>
+            </div>
+          </section>
         </section>
 
         <!-- Right Column (~30-35%): "What the AI Sees" Inspector Panel -->
@@ -394,6 +418,9 @@
               <div class="record-controls">
                 <button id="train-model-btn" class="btn btn-primary" type="button" disabled>
                   Train Model (80/20 Split)
+                </button>
+                <button id="clear-brain-btn" class="btn btn-secondary btn-sm" type="button" hidden title="Delete the saved brain from browser IndexedDB">
+                  Reset Brain
                 </button>
                 <div id="train-status" class="record-status mono">Untrained</div>
               </div>

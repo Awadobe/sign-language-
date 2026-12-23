@@ -133,5 +133,10 @@ A browser-based AI experiment testing whether a lightweight custom neural networ
 * **What Happened:** Refreshing the page wiped custom classes stored only in RAM, and deleting an inaccurate take initially required deleting the entire gesture class.
 * **How We Solved It:** Added automatic `localStorage` persistence with 4-decimal rounding (~60% smaller storage footprint), plus **Undo Last**, individual `Clip #N ×` deletion, and **Clear clips** so noisy takes can be removed and re-trained without losing the class label.
 
+#### Demo Enhancement: Live Translated Sentence Strip & IndexedDB Auto-Saved Brain (2026-12-23)
+* **Translated Sentence Strip (`index.html`, `src/styles.css`, `src/ui.js`, `src/main.js`):** Added a dedicated sentence bar directly under the camera viewport that strings recognized signs into a readable phrase as someone signs, with a **2-frame stability check** (blocks 1-frame flickers) and **2.5s duplicate cooldown** (prevents spamming repeated words while holding a sign), plus **Speak** (Web Speech API text-to-speech so hearing listeners can *hear* the translated sentence), **Undo**, and **Clear** buttons.
+* **Auto-Saved Brain in IndexedDB (`src/model.js`, `src/main.js`):** Automatically saves the trained TensorFlow.js neural network (`~130 KB` / `~0.13 MB` on disk, overwriting one single slot) to `indexeddb://sign-to-text-lab-brain-v1` and reloads it instantly on startup so live demos work immediately without waiting to re-train, with a **Reset Brain** button if needed.
+
+
 
 
