@@ -111,4 +111,27 @@ A browser-based AI experiment testing whether a lightweight custom neural networ
 * **Sequence Resampling & Recording UX Refinement:** Reduced default pre-recording countdown from `3s` to `1s` (with a `0s / 1s / 3s` delay selector) and doubled the capture window from `30` frames (~1s) to `60` frames (~2s) so full-motion signs (like bringing a hand to the chest for "my") fit comfortably, with automatic time-resampling so any older 30-frame clips remain compatible during training.
 * **Synced Navigation UX Fix (2026-12-23):** Made the top header roadmap strip (`1 Eyes · 2 Data · 3 Brain`) interactive and synced with the Research Control tabs so the top bar and side panel always highlight the exact same active step during live demos.
 
+---
+
+### \[Learning & Demo Write-Up\] Real-World ML Challenges Encountered & How We Solved Them
+
+* **Date:** 2026-12-23
+* **Purpose:** Documenting real observations from live testing so we can highlight authentic AI engineering problem-solving during our team & leadership demo.
+
+#### Challenge 1: Pure Wrist-Relative Normalization Erased Arm Motion & Body Height
+* **What Happened in Live Testing:** After training on `"nice"`, `"no"`, `"my"`, and `"hello"`, the model recognized **`"nice"` at 100%** live—but dropped to **~24% (`Uncertain`)** on `"my"`, `"hello"`, and `"no"`.
+* **Why It Affected the Project:** `"nice"` is a **2-handed sign** (so both halves of the 126-number vector were active, making it immediately distinct). By contrast, `"my"` (hand moving to the **chest**), `"hello"` (hand raised to the **forehead** and opening out), and `"no"` (waving the **wrist**) are all **1-handed signs** that rely on *where* the hand sits vertically and *how* the wrist moves through space. Because Checkpoint 1 zeroed out `#0 Wrist` to `(0, 0, 0)` on every frame, the neural network was blind to wrist movement and forehead-vs.-chest height!
+* **How We Solved It (`src/dataset.js` & `src/model.js`):**
+  1. **Hybrid Shape + Motion Features:** Kept joints `#1–#20` wrist-relative (preserving clean finger shape) while repurposing the 3 previously empty `#0 Wrist` slots to store mirrored wrist coordinates. During training and live inference (`prepareSequenceFeatures`), `wrist.x` and `wrist.z` are converted into **motion deltas relative to the start of the clip** (capturing waving & chest movement while staying left/right position-invariant), and `wrist.y` is zero-centered around screen midpoint (`wrist.y - 0.5`) so the AI can distinguish forehead height (`"hello"`) from chest height (`"my"`).
+  2. **Temporal-Order 1D-CNN:** Replaced `GlobalAveragePooling1D` (which averaged all 60 frames and lost sequence order) with two `MaxPooling1D` layers (`60 → 20 → 5` ordered time buckets) + `Flatten`, enabling the model to tell apart *beginning → middle → end* transitions (such as fingers starting bent and opening up for `"hello"`).
+
+#### Challenge 2: Recording Window & Countdown Friction
+* **What Happened:** The initial 3-second countdown felt slow across repeated takes, while 30 frames (~1 second) cut off full-arm gestures like bringing a hand to the chest for `"my"`.
+* **How We Solved It:** Changed the default delay to `1s` (with a `0s / 1s / 3s` picker), doubled the capture window to `60` frames (~2 seconds), and added automatic sequence resampling (`normalizeSequenceLength`) so legacy 30-frame clips never crash training.
+
+#### Challenge 3: Safe Data Curation & Browser Persistence
+* **What Happened:** Refreshing the page wiped custom classes stored only in RAM, and deleting an inaccurate take initially required deleting the entire gesture class.
+* **How We Solved It:** Added automatic `localStorage` persistence with 4-decimal rounding (~60% smaller storage footprint), plus **Undo Last**, individual `Clip #N ×` deletion, and **Clear clips** so noisy takes can be removed and re-trained without losing the class label.
+
+
 

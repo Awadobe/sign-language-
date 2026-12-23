@@ -42,6 +42,55 @@ function normalizeSequenceLength(seq, targetLength = SEQUENCE_LENGTH) {
 }
 
 /**
+ * Convert a 60-frame sequence into model-ready hybrid features:
+ *   - Finger joints (#1–#20): already wrist-relative (pure hand shape)
+ *   - Wrist X & Z (slot #0): converted to motion deltas relative to the hand's
+ *     starting position in the clip (`wrist_t - startWrist`), so waving left/right
+ *     or moving toward the chest stands out while staying left/right position-invariant!
+ *   - Wrist Y (slot #0): centered around screen midpoint (`wrist.y - 0.5`) so the AI
+ *     can distinguish forehead height ("hello") from chest height ("my").
+ */
+function prepareSequenceFeatures(seq) {
+  const resampled = normalizeSequenceLength(seq, SEQUENCE_LENGTH);
+  const processed = resampled.map((frame) => [...frame]);
+
+  // Process Hand 1 (offset 0) and Hand 2 (offset 63) independently
+  for (const offset of [0, 63]) {
+    // Find the first frame where this hand actually has a non-zero wrist coordinate
+    let startX = null;
+    let startZ = null;
+    for (let t = 0; t < processed.length; t++) {
+      const wx = processed[t][offset + 0];
+      const wy = processed[t][offset + 1];
+      const wz = processed[t][offset + 2];
+      if (wx !== 0 || wy !== 0 || wz !== 0) {
+        startX = wx;
+        startZ = wz;
+        break;
+      }
+    }
+
+    // Legacy clips (recorded before wrist tracking) have 0,0,0 — leave them safely at 0
+    if (startX === null) continue;
+
+    for (let t = 0; t < processed.length; t++) {
+      const wx = processed[t][offset + 0];
+      const wy = processed[t][offset + 1];
+      const wz = processed[t][offset + 2];
+      if (wx === 0 && wy === 0 && wz === 0) continue;
+
+      // Emphasize horizontal & depth wrist trajectory relative to clip start
+      processed[t][offset + 0] = (wx - startX) * 1.5;
+      // Preserve vertical height (negative = forehead, positive = chest)
+      processed[t][offset + 1] = wy - 0.5;
+      processed[t][offset + 2] = (wz - startZ) * 1.5;
+    }
+  }
+
+  return processed;
+}
+
+/**
  * Fisher-Yates shuffle (returns a new shuffled copy of an array).
  */
 function shuffleArray(items) {
@@ -85,10 +134,10 @@ export function buildTrainValSplit(dataset) {
     const splitIndex = Math.max(1, clips.length - valCount);
 
     clips.slice(0, splitIndex).forEach((seq) => {
-      trainPairs.push({ seq: normalizeSequenceLength(seq), classIndex });
+      trainPairs.push({ seq: prepareSequenceFeatures(seq), classIndex });
     });
     clips.slice(splitIndex).forEach((seq) => {
-      valPairs.push({ seq: normalizeSequenceLength(seq), classIndex });
+      valPairs.push({ seq: prepareSequenceFeatures(seq), classIndex });
     });
   });
 
@@ -106,7 +155,13 @@ export function buildTrainValSplit(dataset) {
 }
 
 /**
- * Create a compact, fast 1D-CNN sequence classifier for [30, 126] hand motion clips.
+ * Create a compact temporal 1D-CNN sequence classifier for [60, 126] hand motion clips.
+ *
+ * WHY MAXPOOLING + FLATTEN INSTEAD OF GLOBAL AVERAGE POOLING:
+ * Averaging all 60 frames into one summary loses *order* (whether fingers started bent
+ * and opened up like "hello", or folded inward like "my"). Using two MaxPooling1D layers
+ * compresses 60 frames → 20 → 5 ordered time buckets (Start, Early, Mid, Late, End)
+ * so the neural network preserves both motion sequence AND hand shape!
  *
  * @param {number} numClasses
  * @returns {tf.Sequential}
@@ -114,37 +169,36 @@ export function buildTrainValSplit(dataset) {
 function createSequenceClassifier(numClasses) {
   const model = tf.sequential();
 
-  // Layer 1: Scan short 3-frame motion snippets across the 30-frame clip
+  // Layer 1: Scan 5-frame motion snippets across the 60-frame clip
   model.add(
     tf.layers.conv1d({
       inputShape: [SEQUENCE_LENGTH, FEATURE_SIZE],
       filters: 32,
-      kernelSize: 3,
+      kernelSize: 5,
       padding: "same",
       activation: "relu",
     })
   );
-
-  // Dropout randomly turns off 20% of neurons during training to prevent memorizing noise
+  model.add(tf.layers.maxPooling1d({ poolSize: 3 })); // 60 → 20 time steps
   model.add(tf.layers.dropout({ rate: 0.2 }));
 
-  // Layer 2: Combine short movements into higher-level gesture patterns
+  // Layer 2: Combine motion snippets into higher-level gesture motifs
   model.add(
     tf.layers.conv1d({
-      filters: 64,
+      filters: 48,
       kernelSize: 3,
       padding: "same",
       activation: "relu",
     })
   );
+  model.add(tf.layers.maxPooling1d({ poolSize: 4 })); // 20 → 5 ordered time buckets
 
-  // GlobalAveragePooling condenses the 30 frames into one summary vector,
-  // making predictions resilient even if you start a sign slightly early or late.
-  model.add(tf.layers.globalAveragePooling1d());
+  // Flatten keeps Start → Early → Mid → Late → End order intact
+  model.add(tf.layers.flatten());
 
   // Dense decision layer
   model.add(tf.layers.dense({ units: 32, activation: "relu" }));
-  model.add(tf.layers.dropout({ rate: 0.2 }));
+  model.add(tf.layers.dropout({ rate: 0.25 }));
 
   // Output layer: Softmax turns raw scores into probabilities that sum to 100%
   model.add(tf.layers.dense({ units: numClasses, activation: "softmax" }));
@@ -258,8 +312,10 @@ export async function trainGestureModel(dataset, options = {}) {
  * @returns {{ topLabel: string, topConfidence: number, scores: Array<{ label: string, confidence: number }> }}
  */
 export function predictSequence(model, labels, frameBuffer) {
+  const prepared = prepareSequenceFeatures(frameBuffer);
+
   const probabilities = tf.tidy(() => {
-    const input = tf.tensor3d([frameBuffer], [1, SEQUENCE_LENGTH, FEATURE_SIZE]);
+    const input = tf.tensor3d([prepared], [1, SEQUENCE_LENGTH, FEATURE_SIZE]);
     const output = model.predict(input);
     return Array.from(output.dataSync());
   });

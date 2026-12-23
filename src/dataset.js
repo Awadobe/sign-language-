@@ -227,10 +227,14 @@ function round4(n) {
  * Extracts a flat 126-number feature vector from a single video frame.
  * (21 joints × 3 axes × up to 2 hands = 126 numbers).
  *
- * CORE AI CONCEPT (WRIST-RELATIVE NORMALIZATION):
- * We subtract Wrist (#0) from every joint so our dataset is position-invariant.
- * Moving your hand to a different spot in the camera frame produces the exact same
- * numbers, allowing a small neural network to learn gesture shapes much faster.
+ * CORE AI CONCEPT (HYBRID SHAPE + MOTION REPRESENTATION):
+ * - Joints #1–#20 are stored WRIST-RELATIVE (`pt - wrist`), capturing pure finger/hand shape.
+ * - Joint #0 (Wrist) previously held wasted zeros (0, 0, 0), which erased arm movement
+ *   (like waving "no") and vertical height (forehead "hello" vs. chest "my").
+ * - Now we store the mirrored wrist position `(1 - wrist.x, wrist.y, wrist.z)` in slot #0.
+ *   During training and live inference (`model.js`), `wrist.x` and `wrist.z` are converted
+ *   into motion deltas relative to the start of the clip (staying left/right position-invariant!)
+ *   while `wrist.y` preserves body height (forehead vs. chin vs. chest).
  *
  * @param {Array<{rawLandmarks: Array<{x:number,y:number,z:number}>}>} hands
  * @returns {Array<number>} Flat array of 126 floats
@@ -240,14 +244,24 @@ export function extractFeatureVector(hands) {
   const numHands = Math.min(hands.length, 2);
 
   for (let i = 0; i < numHands; i++) {
-    const relativeLandmarks = normalizeWristRelative(hands[i].rawLandmarks);
+    const raw = hands[i].rawLandmarks;
+    const relativeLandmarks = normalizeWristRelative(raw);
     const offset = i * 63; // 21 joints × 3 axes
 
-    relativeLandmarks.forEach((pt, ptIdx) => {
+    // Slot #0: Store mirrored wrist position for trajectory & height cues
+    if (raw[0]) {
+      vector[offset + 0] = round4(1 - raw[0].x);
+      vector[offset + 1] = round4(raw[0].y);
+      vector[offset + 2] = round4(raw[0].z);
+    }
+
+    // Slots #1–#20: Store wrist-relative finger coordinates for pure hand shape
+    for (let ptIdx = 1; ptIdx < relativeLandmarks.length; ptIdx++) {
+      const pt = relativeLandmarks[ptIdx];
       vector[offset + ptIdx * 3 + 0] = round4(pt.x);
       vector[offset + ptIdx * 3 + 1] = round4(pt.y);
       vector[offset + ptIdx * 3 + 2] = round4(pt.z);
-    });
+    }
   }
 
   return vector;
