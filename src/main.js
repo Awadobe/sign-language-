@@ -90,10 +90,10 @@ const state = {
   framesSinceLastPredict: 0,
   emptyHandFrames: 0,
 
-  // Live Sentence Strip State (anti-spam stability & cooldown)
+  // Live Sentence Strip State (wall-clock stability & cooldown)
   sentenceWords: [],
   candidateLabel: null,
-  candidateStreak: 0,
+  candidateStartTime: 0,
   lastAppendedWord: null,
   lastAppendedTime: 0,
 };
@@ -295,7 +295,7 @@ function processVideoLoop(nowMs) {
         if (state.emptyHandFrames === 15) {
           state.liveFrameBuffer = [];
           state.candidateLabel = null;
-          state.candidateStreak = 0;
+          state.candidateStartTime = 0;
           state.lastAppendedWord = null;
           updateLivePredictionUI(ui, null, {
             isPredicting: true,
@@ -505,34 +505,39 @@ function syncBrainVisibility() {
 }
 
 /**
- * Stability-filtered Sentence Builder:
- * - Requires 4 consecutive confident predictions (~0.65s) so hand transitions
- *   between signs never insert accidental flicker words.
- * - Enforces a 1.2s pause between any two words (and 2.8s before repeating the same word).
+ * Wall-Clock Stability-Filtered Sentence Builder:
+ * - Why wall-clock time instead of frame count? On a 60 FPS webcam, 4 predictions
+ *   takes only ~200ms—so raising two hands to sign "Name" briefly flashed "Nice"
+ *   for 200ms and slipped into the sentence before "Name" locked in!
+ * - Now a sign must stay above your confidence threshold AND at least 25% ahead
+ *   of the #2 guess continuously for 700ms (0.7s) before appending to the sentence.
+ * - Enforces a 1.2s pause between different words (and 2.8s before repeating the same word).
  */
 function handleSentenceAppend(prediction) {
-  if (!prediction || prediction.topConfidence < state.confidenceThreshold) {
+  const topConf = prediction?.topConfidence ?? 0;
+  const secondConf = prediction?.scores?.[1]?.confidence ?? 0;
+  const hasClearMargin = topConf - secondConf >= 0.25;
+
+  if (!prediction || topConf < state.confidenceThreshold || !hasClearMargin) {
     state.candidateLabel = null;
-    state.candidateStreak = 0;
+    state.candidateStartTime = 0;
     return;
   }
 
+  const now = Date.now();
   const label = prediction.topLabel;
-  if (label === state.candidateLabel) {
-    state.candidateStreak += 1;
-  } else {
+
+  if (label !== state.candidateLabel) {
     state.candidateLabel = label;
-    state.candidateStreak = 1;
+    state.candidateStartTime = now;
+    return;
   }
 
-  // Use >= 4 (not === 4!) so if the user holds a valid sign like "Name" at 100%
-  // while the 1.2s cooldown from the previous word finishes, it still appends cleanly
-  // as soon as the cooldown clears!
-  if (state.candidateStreak >= 4) {
-    const now = Date.now();
-    const elapsed = now - state.lastAppendedTime;
+  const heldMs = now - state.candidateStartTime;
+  if (heldMs >= 700) {
+    const elapsedSinceLast = now - state.lastAppendedTime;
     const isDifferentWord = label !== state.lastAppendedWord;
-    const allowed = isDifferentWord ? elapsed > 1200 : elapsed > 2800;
+    const allowed = isDifferentWord ? elapsedSinceLast > 1200 : elapsedSinceLast > 2800;
 
     if (allowed) {
       state.sentenceWords.push(label);
@@ -541,7 +546,7 @@ function handleSentenceAppend(prediction) {
       }
       state.lastAppendedWord = label;
       state.lastAppendedTime = now;
-      state.candidateStreak = 0; // Reset streak cleanly after appending
+      state.candidateStartTime = now; // Reset hold timer cleanly after appending
       renderSentenceStrip(ui, state.sentenceWords, Boolean(state.trainedModel));
     }
   }
@@ -628,7 +633,7 @@ function switchStudioTab(targetId) {
   state.liveFrameBuffer = [];
   state.framesSinceLastPredict = 0;
   state.candidateLabel = null;
-  state.candidateStreak = 0;
+  state.candidateStartTime = 0;
 
   ui.tabButtons.forEach((b) => {
     b.classList.toggle("is-active", b.dataset.target === targetId);
@@ -776,7 +781,7 @@ ui.sentenceClearBtn.addEventListener("click", () => {
   state.sentenceWords = [];
   state.lastAppendedWord = null;
   state.candidateLabel = null;
-  state.candidateStreak = 0;
+  state.candidateStartTime = 0;
   renderSentenceStrip(ui, state.sentenceWords, Boolean(state.trainedModel));
 });
 
@@ -785,7 +790,7 @@ ui.livePredictToggle.addEventListener("change", (event) => {
   state.liveFrameBuffer = [];
   state.framesSinceLastPredict = 0;
   state.candidateLabel = null;
-  state.candidateStreak = 0;
+  state.candidateStartTime = 0;
   syncBrainVisibility();
 });
 
