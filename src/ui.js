@@ -84,7 +84,6 @@ export function getUIElements() {
 
     // Brain / Training & Live Inference UI (Checkpoint 3)
     trainReadinessText: document.getElementById("train-readiness-text"),
-    brainClassesOverview: document.getElementById("brain-classes-overview"),
     epochsSelect: document.getElementById("epochs-select"),
     trainModelBtn: document.getElementById("train-model-btn"),
     clearBrainBtn: document.getElementById("clear-brain-btn"),
@@ -372,10 +371,9 @@ export function updateStorageBadge(ui, dataset) {
 }
 
 /**
- * Update the Brain tab's dataset readiness summary, per-class readiness pills,
- * and Train button enabled state.
+ * Update the Brain tab's dataset readiness summary and Train button enabled state.
  */
-export function updateTrainReadiness(ui, dataset, isTraining, hasUnsyncedData = false) {
+export function updateTrainReadiness(ui, dataset, isTraining, untrainedClasses = [], hasUnsyncedData = false) {
   const trainable = dataset.getTrainableClasses(2);
   const trainableClips = trainable.reduce((sum, c) => sum + dataset.getSampleCount(c), 0);
 
@@ -383,30 +381,18 @@ export function updateTrainReadiness(ui, dataset, isTraining, hasUnsyncedData = 
     ui.trainReadinessText.textContent = "Need ≥ 2 gestures with ≥ 2 clips each";
     ui.trainReadinessText.classList.remove("is-normalized");
     ui.trainModelBtn.disabled = true;
+  } else if (untrainedClasses.length > 0) {
+    ui.trainReadinessText.textContent = `Click Train Model to add: ${untrainedClasses.join(", ")}`;
+    ui.trainReadinessText.classList.add("is-normalized");
+    ui.trainModelBtn.disabled = isTraining;
   } else if (hasUnsyncedData) {
-    ui.trainReadinessText.textContent = `New data recorded (${trainable.length} ready) — click Train to update Brain`;
+    ui.trainReadinessText.textContent = `Clips updated (${trainableClips} clips) — click Train Model to refresh`;
     ui.trainReadinessText.classList.add("is-normalized");
     ui.trainModelBtn.disabled = isTraining;
   } else {
-    ui.trainReadinessText.textContent = `${trainable.length} of ${dataset.classes.length} gestures ready · ${trainableClips} clips (80/20 split)`;
+    ui.trainReadinessText.textContent = `${trainable.length} gestures · ${trainableClips} clips ready (80/20 split)`;
     ui.trainReadinessText.classList.add("is-normalized");
     ui.trainModelBtn.disabled = isTraining;
-  }
-
-  // Render every class from Data tab so it's 100% obvious which ones are ready vs. need clips
-  if (ui.brainClassesOverview) {
-    ui.brainClassesOverview.replaceChildren();
-    dataset.classes.forEach((cls) => {
-      const count = dataset.getSampleCount(cls);
-      const ready = count >= 2;
-      const chip = document.createElement("span");
-      chip.className = `brain-class-chip mono ${ready ? "is-ready" : "is-needs-clips"}`;
-      chip.textContent = ready ? `${cls} (${count})` : `${cls} (${count}/2)`;
-      chip.title = ready
-        ? `${cls} has ${count} clips and will be included when you train`
-        : `${cls} needs at least 2 clips in the Data tab before the Brain can learn it`;
-      ui.brainClassesOverview.appendChild(chip);
-    });
   }
 }
 
@@ -423,25 +409,34 @@ export function updateTrainingMetrics(ui, { epoch, totalEpochs, loss, valAcc }) 
 
 /**
  * Update the Live Prediction HUD (floating over the camera) and animated confidence bars.
+ * Shows every gesture that has >= 2 recorded clips:
+ *   - Trained gestures show live animated percentages (0%–100%).
+ *   - Recorded gestures not yet in the saved Brain show a clear "Needs training" badge.
+ *   - Gestures with 0 or 1 clips are hidden to keep the UI clean and uncluttered.
  */
-export function updateLivePredictionUI(ui, prediction, { isPredicting, threshold, labels }) {
+export function updateLivePredictionUI(
+  ui,
+  prediction,
+  { isPredicting, threshold, labels, pendingLabels = [] }
+) {
   ui.predictionHud.hidden = !isPredicting;
+
+  const baseScores = prediction
+    ? prediction.scores
+    : (labels || []).map((label) => ({ label, confidence: 0 }));
+
+  renderConfidenceBars(ui, baseScores, threshold, pendingLabels);
 
   if (!isPredicting) {
     ui.predictionHud.classList.remove("is-confident");
     return;
   }
 
-  // No prediction yet (either waiting for hand or filling the first 30-frame window)
+  // No prediction yet (either waiting for hand or filling the first 60-frame window)
   if (!prediction) {
     ui.predictionHud.classList.remove("is-confident");
     ui.predictionHudLabel.textContent = "Listening…";
     ui.predictionHudConf.textContent = "--%";
-    renderConfidenceBars(
-      ui,
-      (labels || []).map((label) => ({ label, confidence: 0 })),
-      threshold
-    );
     return;
   }
 
@@ -451,20 +446,22 @@ export function updateLivePredictionUI(ui, prediction, { isPredicting, threshold
   ui.predictionHud.classList.toggle("is-confident", meetsThreshold);
   ui.predictionHudLabel.textContent = meetsThreshold ? prediction.topLabel : "Uncertain";
   ui.predictionHudConf.textContent = `${pct}%`;
-
-  renderConfidenceBars(ui, prediction.scores, threshold);
 }
 
-function renderConfidenceBars(ui, scores, threshold) {
-  if (!scores || scores.length === 0) {
+function renderConfidenceBars(ui, scores, threshold, pendingLabels = []) {
+  const hasTrained = scores && scores.length > 0;
+  const hasPending = pendingLabels && pendingLabels.length > 0;
+
+  if (!hasTrained && !hasPending) {
     ui.confidenceBars.innerHTML =
-      '<p class="empty-hint">Train the model above to see live gesture probabilities here.</p>';
+      '<p class="empty-hint">Record ≥ 2 clips for at least 2 gestures, then click Train Model.</p>';
     return;
   }
 
   ui.confidenceBars.replaceChildren();
 
-  scores.forEach((item, idx) => {
+  // 1. Trained gestures (live animated bars)
+  (scores || []).forEach((item, idx) => {
     const pct = Math.round(item.confidence * 100);
     const isTop = idx === 0 && item.confidence >= threshold;
 
@@ -496,6 +493,33 @@ function renderConfidenceBars(ui, scores, threshold) {
     row.appendChild(header);
     row.appendChild(track);
 
+    ui.confidenceBars.appendChild(row);
+  });
+
+  // 2. Recorded gestures (>=2 clips) not yet trained into the current Brain
+  (pendingLabels || []).forEach((label) => {
+    const row = document.createElement("div");
+    row.className = "conf-row is-untrained";
+
+    const header = document.createElement("div");
+    header.className = "conf-row-header";
+
+    const labelEl = document.createElement("span");
+    labelEl.className = "conf-label";
+    labelEl.textContent = label;
+
+    const badge = document.createElement("span");
+    badge.className = "conf-badge-untrained";
+    badge.textContent = "Needs training";
+
+    header.appendChild(labelEl);
+    header.appendChild(badge);
+
+    const track = document.createElement("div");
+    track.className = "conf-track";
+
+    row.appendChild(header);
+    row.appendChild(track);
     ui.confidenceBars.appendChild(row);
   });
 }

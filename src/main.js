@@ -284,6 +284,7 @@ function processVideoLoop(nowMs) {
             isPredicting: true,
             threshold: state.confidenceThreshold,
             labels: state.trainedLabels,
+            pendingLabels: getPendingUntrainedLabels(),
           });
           handleSentenceAppend(prediction);
         }
@@ -300,6 +301,7 @@ function processVideoLoop(nowMs) {
             isPredicting: true,
             threshold: state.confidenceThreshold,
             labels: state.trainedLabels,
+            pendingLabels: getPendingUntrainedLabels(),
           });
         }
       }
@@ -364,6 +366,15 @@ function stopRecording() {
   }, 1500);
 }
 
+/**
+ * Return gesture classes that have >= 2 recorded clips but are NOT yet included
+ * in the currently trained Brain (so the UI can show them with "Needs training").
+ */
+function getPendingUntrainedLabels() {
+  const trainable = dataset.getTrainableClasses(2);
+  return trainable.filter((cls) => !state.trainedLabels.includes(cls));
+}
+
 function refreshClassesList() {
   renderDatasetClasses(ui, dataset, state.selectedClass, (cls) => {
     // On Row Select
@@ -388,7 +399,14 @@ function refreshClassesList() {
   });
 
   updateStorageBadge(ui, dataset);
-  updateTrainReadiness(ui, dataset, state.isTraining, state.hasUnsyncedData);
+  updateTrainReadiness(
+    ui,
+    dataset,
+    state.isTraining,
+    getPendingUntrainedLabels(),
+    state.hasUnsyncedData
+  );
+  syncBrainVisibility();
 }
 
 // ============================================================================
@@ -458,7 +476,13 @@ async function startModelTraining() {
     ui.trainStatus.textContent = err?.message || "Training failed";
   } finally {
     state.isTraining = false;
-    updateTrainReadiness(ui, dataset, state.isTraining, state.hasUnsyncedData);
+    updateTrainReadiness(
+      ui,
+      dataset,
+      state.isTraining,
+      getPendingUntrainedLabels(),
+      state.hasUnsyncedData
+    );
   }
 }
 
@@ -475,6 +499,7 @@ function syncBrainVisibility() {
     isPredicting: showLiveHud,
     threshold: state.confidenceThreshold,
     labels: state.trainedLabels,
+    pendingLabels: getPendingUntrainedLabels(),
   });
   renderSentenceStrip(ui, state.sentenceWords, Boolean(state.trainedModel));
 }
@@ -543,6 +568,13 @@ async function restoreSavedBrain() {
   ui.livePredictToggle.disabled = false;
   ui.livePredictToggle.checked = true;
 
+  updateTrainReadiness(
+    ui,
+    dataset,
+    state.isTraining,
+    getPendingUntrainedLabels(),
+    state.hasUnsyncedData
+  );
   syncBrainVisibility();
 }
 
@@ -716,12 +748,8 @@ ui.clearBrainBtn.addEventListener("click", async () => {
   ui.metricLoss.textContent = "--";
   ui.metricValAcc.textContent = "--";
 
-  updateLivePredictionUI(ui, null, {
-    isPredicting: false,
-    threshold: state.confidenceThreshold,
-    labels: [],
-  });
-  renderSentenceStrip(ui, state.sentenceWords, false);
+  updateTrainReadiness(ui, dataset, state.isTraining, getPendingUntrainedLabels(), false);
+  syncBrainVisibility();
 });
 
 // --- Sentence Strip Controls (Speak, Undo, Clear) ---
