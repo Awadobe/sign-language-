@@ -516,17 +516,29 @@ function getPendingUntrainedLabels() {
 }
 
 function refreshClassesList() {
+  // Auto-select the first gesture class if none is selected so Record Clip is never
+  // mysteriously grayed out on page load
+  if ((!state.selectedClass || !dataset.classes.includes(state.selectedClass)) && dataset.classes.length > 0) {
+    state.selectedClass = dataset.classes[0];
+  }
+
+  ui.recordBtn.disabled = !state.selectedClass || state.isRecording;
+  if (ui.recordBtnText) {
+    ui.recordBtnText.textContent = state.selectedClass
+      ? `Record "${state.selectedClass}"`
+      : "Select a gesture";
+  }
+
   renderDatasetClasses(ui, dataset, state.selectedClass, (cls) => {
     // On Row Select
     state.selectedClass = cls;
-    ui.recordBtn.disabled = false;
+    ui.recordBtn.disabled = state.isRecording;
     refreshClassesList();
   }, (cls) => {
     // On Row Delete
     dataset.removeClass(cls);
     if (state.selectedClass === cls) {
-      state.selectedClass = null;
-      ui.recordBtn.disabled = true;
+      state.selectedClass = dataset.classes[0] || null;
     }
     refreshClassesList();
   });
