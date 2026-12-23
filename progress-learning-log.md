@@ -109,5 +109,6 @@ A browser-based AI experiment testing whether a lightweight custom neural networ
 * **Stratified 80/20 Train/Validation Split:** Holding back 20% of clips per gesture as an unseen exam to measure true generalization instead of memorization (overfitting).
 * **1D Convolutional Sequence Classifier & Softmax Thresholding:** Detecting short motion motifs across a 60-frame (~2s) window, converting scores to probabilities via Softmax, and filtering uncertain background movements with a configurable confidence threshold.
 * **Sequence Resampling & Recording UX Refinement:** Reduced default pre-recording countdown from `3s` to `1s` (with a `0s / 1s / 3s` delay selector) and doubled the capture window from `30` frames (~1s) to `60` frames (~2s) so full-motion signs (like bringing a hand to the chest for "my") fit comfortably, with automatic time-resampling so any older 30-frame clips remain compatible during training.
+* **Synced Navigation UX Fix (2026-12-23):** Made the top header roadmap strip (`1 Eyes · 2 Data · 3 Brain`) interactive and synced with the Research Control tabs so the top bar and side panel always highlight the exact same active step during live demos.
 
 

@@ -31,24 +31,32 @@
           </div>
         </div>
 
-        <!-- Subtle 4-Checkpoint Roadmap Strip -->
+        <!-- Interactive 4-Step Studio Roadmap Strip (synced with Research Control tabs) -->
         <nav class="roadmap-strip" aria-label="Project checkpoint roadmap">
           <ol class="roadmap-list">
-            <li class="roadmap-step is-done">
-              <span class="step-num">1</span>
-              <span class="step-label">Eyes</span>
+            <li class="roadmap-step is-active" data-target="tab-inspector" aria-current="step">
+              <button type="button" class="roadmap-btn">
+                <span class="step-num">1</span>
+                <span class="step-label">Eyes</span>
+              </button>
             </li>
-            <li class="roadmap-step is-done">
-              <span class="step-num">2</span>
-              <span class="step-label">Data</span>
+            <li class="roadmap-step" data-target="tab-dataset">
+              <button type="button" class="roadmap-btn">
+                <span class="step-num">2</span>
+                <span class="step-label">Data</span>
+              </button>
             </li>
-            <li class="roadmap-step is-active" aria-current="step">
-              <span class="step-num">3</span>
-              <span class="step-label">Brain</span>
+            <li class="roadmap-step" data-target="tab-brain">
+              <button type="button" class="roadmap-btn">
+                <span class="step-num">3</span>
+                <span class="step-label">Brain</span>
+              </button>
             </li>
-            <li class="roadmap-step">
-              <span class="step-num">4</span>
-              <span class="step-label">Experiment</span>
+            <li class="roadmap-step is-upcoming" title="Coming in Checkpoint 4">
+              <span class="roadmap-btn is-disabled">
+                <span class="step-num">4</span>
+                <span class="step-label">Experiment</span>
+              </span>
             </li>
           </ol>
         </nav>

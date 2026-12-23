@@ -58,9 +58,10 @@ export function getUIElements() {
     handTabButtons: Array.from(document.querySelectorAll(".hand-tab")),
     coordsRows,
 
-    // Tabs
+    // Tabs & synced top roadmap strip
     tabButtons: Array.from(document.querySelectorAll(".tab-btn")),
     tabPanes: Array.from(document.querySelectorAll(".tab-pane")),
+    roadmapSteps: Array.from(document.querySelectorAll(".roadmap-step[data-target]")),
 
     // Dataset UI
     datasetClassesList: document.getElementById("dataset-classes"),

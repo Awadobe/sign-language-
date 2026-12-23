@@ -471,21 +471,33 @@ ui.handTabButtons.forEach((btn) => {
   });
 });
 
-// --- Tab Navigation ---
-ui.tabButtons.forEach(btn => {
-  btn.addEventListener("click", () => {
-    const targetId = btn.dataset.target;
-    // Update button active states
-    ui.tabButtons.forEach(b => b.classList.toggle("is-active", b === btn));
-    // Show/hide panes
-    ui.tabPanes.forEach(pane => {
-      if (pane.id === targetId) {
-        pane.hidden = false;
-      } else {
-        pane.hidden = true;
-      }
-    });
+// --- Tab Navigation (synced between top roadmap strip and Research Control tabs) ---
+function switchStudioTab(targetId) {
+  ui.tabButtons.forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.target === targetId);
   });
+
+  ui.roadmapSteps.forEach((step) => {
+    const isMatch = step.dataset.target === targetId;
+    step.classList.toggle("is-active", isMatch);
+    if (isMatch) {
+      step.setAttribute("aria-current", "step");
+    } else {
+      step.removeAttribute("aria-current");
+    }
+  });
+
+  ui.tabPanes.forEach((pane) => {
+    pane.hidden = pane.id !== targetId;
+  });
+}
+
+ui.tabButtons.forEach((btn) => {
+  btn.addEventListener("click", () => switchStudioTab(btn.dataset.target));
+});
+
+ui.roadmapSteps.forEach((step) => {
+  step.addEventListener("click", () => switchStudioTab(step.dataset.target));
 });
 
 // --- Dataset UI Wiring ---
