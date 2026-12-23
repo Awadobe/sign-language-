@@ -70,8 +70,8 @@ export async function classifyWithGemini({
   const prompt = [
     "You are evaluating a sign-language recognition benchmark.",
     `These ${keyframesBase64.length} chronological frames (Start, Middle, End) show a person performing ONE sign from this exact vocabulary: [${vocabList}].`,
-    "Identify which sign is being performed based on hand shape, wrist location, arm motion, and mouth movement.",
-    'Respond ONLY with valid JSON in this exact shape: {"gesture": "<exact label from the vocabulary, or Unknown>", "confidence": <integer 0-100>, "reasoning": "<one short sentence>"}',
+    "Choose the single best-matching sign from that vocabulary based on hand shape, wrist location, arm motion, and mouth movement. You MUST pick one label from the vocabulary list.",
+    'Respond ONLY with valid JSON in this exact shape: {"gesture": "<exact label from the vocabulary>", "confidence": <integer 1-100>, "reasoning": "<one short sentence>"}',
   ].join("\n");
 
   const contents = [

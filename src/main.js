@@ -311,21 +311,29 @@ function processVideoLoop(nowMs) {
     // BENCHMARK CAPTURE ENGINE (Checkpoint 4 — Local vs. Gemini Race)
     // -------------------------------------------------------------
     if (state.isBenchmarking && !state.isCountingDown) {
-      const vector = extractFeatureVector(hands, activeLips);
-      state.benchBuffer.push(vector);
-      const count = state.benchBuffer.length;
+      // Wait until at least 1 hand enters the camera frame before starting frame 1,
+      // so we never capture 60 blank zero-frames while your hand is still on the mouse!
+      if (state.benchBuffer.length === 0 && hands.length === 0) {
+        if (ui.recordHudValue) {
+          ui.recordHudValue.textContent = "Show hands…";
+        }
+      } else {
+        const vector = extractFeatureVector(hands, activeLips);
+        state.benchBuffer.push(vector);
+        const count = state.benchBuffer.length;
 
-      if (ui.recordHudValue) {
-        ui.recordHudValue.textContent = `${count} / ${state.FRAMES_PER_SEQUENCE}`;
-      }
+        if (ui.recordHudValue) {
+          ui.recordHudValue.textContent = `${count} / ${state.FRAMES_PER_SEQUENCE}`;
+        }
 
-      // Capture 3 chronological keyframes (Start, Middle, End) for Gemini Vision
-      if (count === 6 || count === 30 || count === 54) {
-        state.benchKeyframes.push(captureKeyframeBase64(canvasEl));
-      }
+        // Capture 3 chronological keyframes (Start, Middle, End) for Gemini Vision
+        if (count === 6 || count === 30 || count === 54) {
+          state.benchKeyframes.push(captureKeyframeBase64(canvasEl));
+        }
 
-      if (count >= state.FRAMES_PER_SEQUENCE) {
-        finishBenchmarkRace();
+        if (count >= state.FRAMES_PER_SEQUENCE) {
+          finishBenchmarkRace();
+        }
       }
     }
 
