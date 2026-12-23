@@ -140,6 +140,7 @@ A browser-based AI experiment testing whether a lightweight custom neural networ
   1. **Tab-Scoped Inference & Sentence Strip:** Hid the Translated Sentence Strip and `LIVE TRANSLATION` HUD on `1. Eyes` and `2. Data` and paused live inference outside `3. Brain` so recording new clips never triggers distracting ghost predictions.
   2. **Stricter Anti-Flicker Sentence Filter:** Raised stability requirement from 2 to **4 consecutive confident predictions (~0.65s)** and enforced a **1.2s pause between any two words** (2.8s for repeats) so hand transitions no longer insert accidental flicker words.
   3. **Decluttered Brain Tab & Pending-Training Rows:** Removed the overcrowded all-class chip wall in `3. Brain` to restore clean whitespace. Now only gestures with **≥ 2 recorded clips** appear directly in the Confidence Bars list—trained gestures animate live (`0%–100%`), while newly recorded gestures not yet trained into the saved Brain (`my`, `Name`) show a clean `Needs training` badge with a prompt to click **Train Model** so the Brain never looks mysteriously stuck on older words.
+  4. **Sentence Cooldown Bug Fix (`=== 4` → `>= 4`):** Fixed a subtle bug in `handleSentenceAppend()` where a sign held at 100% (like `Name`) was permanently skipped if its 4th consecutive frame arrived during the 1.2s cooldown from a preceding word (like `Nice`). Switching to `>= 4` and resetting the streak after appending ensures held signs always register as soon as the cooldown clears.
 
 
 

@@ -525,7 +525,10 @@ function handleSentenceAppend(prediction) {
     state.candidateStreak = 1;
   }
 
-  if (state.candidateStreak === 4) {
+  // Use >= 4 (not === 4!) so if the user holds a valid sign like "Name" at 100%
+  // while the 1.2s cooldown from the previous word finishes, it still appends cleanly
+  // as soon as the cooldown clears!
+  if (state.candidateStreak >= 4) {
     const now = Date.now();
     const elapsed = now - state.lastAppendedTime;
     const isDifferentWord = label !== state.lastAppendedWord;
@@ -538,6 +541,7 @@ function handleSentenceAppend(prediction) {
       }
       state.lastAppendedWord = label;
       state.lastAppendedTime = now;
+      state.candidateStreak = 0; // Reset streak cleanly after appending
       renderSentenceStrip(ui, state.sentenceWords, Boolean(state.trainedModel));
     }
   }
