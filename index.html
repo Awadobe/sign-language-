@@ -162,8 +162,8 @@
             </div>
           </div>
 
-          <!-- Live Translated Sentence Strip (chains signed words into a readable sentence) -->
-          <section class="sentence-strip" aria-label="Translated sign language sentence">
+          <!-- Live Translated Sentence Strip (visible ONLY on the 3. Brain tab so Data recording stays distraction-free) -->
+          <section id="sentence-strip" class="sentence-strip" hidden aria-label="Translated sign language sentence">
             <div class="sentence-header">
               <div class="sentence-title-group">
                 <span class="eyebrow">Translated Sentence</span>
@@ -428,6 +428,9 @@
               <div class="progress-bar-container" style="margin-bottom: 12px;">
                 <div id="train-progress" class="progress-bar-fill" style="width: 0%;"></div>
               </div>
+
+              <!-- Shows every gesture from Data tab and whether it has enough clips (>=2) to train -->
+              <div id="brain-classes-overview" class="brain-classes-overview" aria-label="Gesture readiness for training"></div>
 
               <!-- Live Training Metrics -->
               <div class="metrics-grid">

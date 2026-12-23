@@ -79,8 +79,10 @@ const state = {
   FRAMES_PER_SEQUENCE: SEQUENCE_LENGTH,
 
   // Neural Network Training & Live Inference State (Checkpoint 3)
+  activeTab: "tab-inspector",
   trainedModel: null,
   trainedLabels: [],
+  hasUnsyncedData: false,
   isTraining: false,
   isLivePredicting: false,
   confidenceThreshold: 0.75,
@@ -238,18 +240,20 @@ function processVideoLoop(nowMs) {
       ui.recordProgress.style.width = `${progressPct}%`;
       ui.recordStatus.textContent = `Recording... ${state.recordBuffer.length}/${state.FRAMES_PER_SEQUENCE}`;
 
-      // 4. Check if we hit 30 frames
+      // 4. Check if we hit 60 frames
       if (state.recordBuffer.length >= state.FRAMES_PER_SEQUENCE) {
         // Save to dataset and stop recording
         dataset.addSequence(state.selectedClass, [...state.recordBuffer]);
+        if (state.trainedModel) state.hasUnsyncedData = true;
         stopRecording();
       }
     }
 
     // -------------------------------------------------------------
-    // LIVE INFERENCE ENGINE (Checkpoint 3)
+    // LIVE INFERENCE ENGINE (Checkpoint 3 — active ONLY on 3. Brain tab)
     // -------------------------------------------------------------
     if (
+      state.activeTab === "tab-brain" &&
       state.isLivePredicting &&
       state.trainedModel &&
       !state.isRecording &&
@@ -379,11 +383,12 @@ function refreshClassesList() {
   renderSelectedClassClips(ui, dataset, state.selectedClass, state.isRecording, (clipIndex) => {
     // Delete only this single inaccurate clip — keep the gesture class intact
     dataset.removeSequenceAt(state.selectedClass, clipIndex);
+    if (state.trainedModel) state.hasUnsyncedData = true;
     refreshClassesList();
   });
 
   updateStorageBadge(ui, dataset);
-  updateTrainReadiness(ui, dataset, state.isTraining);
+  updateTrainReadiness(ui, dataset, state.isTraining, state.hasUnsyncedData);
 }
 
 // ============================================================================
@@ -426,6 +431,7 @@ async function startModelTraining() {
 
     state.trainedModel = result.model;
     state.trainedLabels = result.labels;
+    state.hasUnsyncedData = false;
     state.liveFrameBuffer = [];
     state.framesSinceLastPredict = 0;
 
@@ -446,25 +452,38 @@ async function startModelTraining() {
     ui.livePredictToggle.disabled = false;
     ui.livePredictToggle.checked = true;
     state.isLivePredicting = true;
-    updateLivePredictionUI(ui, null, {
-      isPredicting: true,
-      threshold: state.confidenceThreshold,
-      labels: state.trainedLabels,
-    });
-    renderSentenceStrip(ui, state.sentenceWords, true);
+    syncBrainVisibility();
   } catch (err) {
     console.error("Model training failed:", err);
     ui.trainStatus.textContent = err?.message || "Training failed";
   } finally {
     state.isTraining = false;
-    updateTrainReadiness(ui, dataset, state.isTraining);
+    updateTrainReadiness(ui, dataset, state.isTraining, state.hasUnsyncedData);
   }
 }
 
 /**
+ * Show the Translated Sentence Strip and floating LIVE TRANSLATION HUD ONLY
+ * when on the "3. Brain" tab so recording in "2. Data" stays 100% distraction-free.
+ */
+function syncBrainVisibility() {
+  const onBrainTab = state.activeTab === "tab-brain";
+  ui.sentenceStrip.hidden = !onBrainTab;
+
+  const showLiveHud = onBrainTab && state.isLivePredicting && Boolean(state.trainedModel);
+  updateLivePredictionUI(ui, null, {
+    isPredicting: showLiveHud,
+    threshold: state.confidenceThreshold,
+    labels: state.trainedLabels,
+  });
+  renderSentenceStrip(ui, state.sentenceWords, Boolean(state.trainedModel));
+}
+
+/**
  * Stability-filtered Sentence Builder:
- * Requires 2 consecutive confident predictions (~0.3s) to prevent 1-frame flickers,
- * and uses a 2.5s duplicate cooldown so holding a sign doesn't spam repeated words.
+ * - Requires 4 consecutive confident predictions (~0.65s) so hand transitions
+ *   between signs never insert accidental flicker words.
+ * - Enforces a 1.2s pause between any two words (and 2.8s before repeating the same word).
  */
 function handleSentenceAppend(prediction) {
   if (!prediction || prediction.topConfidence < state.confidenceThreshold) {
@@ -481,12 +500,13 @@ function handleSentenceAppend(prediction) {
     state.candidateStreak = 1;
   }
 
-  if (state.candidateStreak === 2) {
+  if (state.candidateStreak === 4) {
     const now = Date.now();
+    const elapsed = now - state.lastAppendedTime;
     const isDifferentWord = label !== state.lastAppendedWord;
-    const cooldownPassed = now - state.lastAppendedTime > 2500;
+    const allowed = isDifferentWord ? elapsed > 1200 : elapsed > 2800;
 
-    if (isDifferentWord || cooldownPassed) {
+    if (allowed) {
       state.sentenceWords.push(label);
       if (state.sentenceWords.length > 24) {
         state.sentenceWords.shift();
@@ -500,12 +520,12 @@ function handleSentenceAppend(prediction) {
 
 /**
  * On startup, check IndexedDB for a previously trained brain so live translation
- * is ready immediately without having to click Train again.
+ * is ready immediately when the user opens the 3. Brain tab.
  */
 async function restoreSavedBrain() {
   const loaded = await loadTrainedBrain();
   if (!loaded) {
-    renderSentenceStrip(ui, state.sentenceWords, false);
+    syncBrainVisibility();
     return;
   }
 
@@ -523,12 +543,7 @@ async function restoreSavedBrain() {
   ui.livePredictToggle.disabled = false;
   ui.livePredictToggle.checked = true;
 
-  updateLivePredictionUI(ui, null, {
-    isPredicting: true,
-    threshold: state.confidenceThreshold,
-    labels: state.trainedLabels,
-  });
-  renderSentenceStrip(ui, state.sentenceWords, true);
+  syncBrainVisibility();
 }
 
 // ============================================================================
@@ -570,6 +585,15 @@ ui.handTabButtons.forEach((btn) => {
 
 // --- Tab Navigation (synced between top roadmap strip and Research Control tabs) ---
 function switchStudioTab(targetId) {
+  state.activeTab = targetId;
+
+  // Clear rolling live-prediction buffer whenever switching tabs so recording clips
+  // in 2. Data never bleeds stale frames into 3. Brain
+  state.liveFrameBuffer = [];
+  state.framesSinceLastPredict = 0;
+  state.candidateLabel = null;
+  state.candidateStreak = 0;
+
   ui.tabButtons.forEach((b) => {
     b.classList.toggle("is-active", b.dataset.target === targetId);
   });
@@ -587,6 +611,8 @@ function switchStudioTab(targetId) {
   ui.tabPanes.forEach((pane) => {
     pane.hidden = pane.id !== targetId;
   });
+
+  syncBrainVisibility();
 }
 
 ui.tabButtons.forEach((btn) => {
@@ -726,11 +752,9 @@ ui.livePredictToggle.addEventListener("change", (event) => {
   state.isLivePredicting = event.target.checked && Boolean(state.trainedModel);
   state.liveFrameBuffer = [];
   state.framesSinceLastPredict = 0;
-  updateLivePredictionUI(ui, null, {
-    isPredicting: state.isLivePredicting,
-    threshold: state.confidenceThreshold,
-    labels: state.trainedLabels,
-  });
+  state.candidateLabel = null;
+  state.candidateStreak = 0;
+  syncBrainVisibility();
 });
 
 ui.thresholdSlider.addEventListener("input", (event) => {

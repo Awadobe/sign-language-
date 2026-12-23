@@ -136,6 +136,11 @@ A browser-based AI experiment testing whether a lightweight custom neural networ
 #### Demo Enhancement: Live Translated Sentence Strip & IndexedDB Auto-Saved Brain (2026-12-23)
 * **Translated Sentence Strip (`index.html`, `src/styles.css`, `src/ui.js`, `src/main.js`):** Added a dedicated sentence bar directly under the camera viewport that strings recognized signs into a readable phrase as someone signs, with a **2-frame stability check** (blocks 1-frame flickers) and **2.5s duplicate cooldown** (prevents spamming repeated words while holding a sign), plus **Speak** (Web Speech API text-to-speech so hearing listeners can *hear* the translated sentence), **Undo**, and **Clear** buttons.
 * **Auto-Saved Brain in IndexedDB (`src/model.js`, `src/main.js`):** Automatically saves the trained TensorFlow.js neural network (`~130 KB` / `~0.13 MB` on disk, overwriting one single slot) to `indexeddb://sign-to-text-lab-brain-v1` and reloads it instantly on startup so live demos work immediately without waiting to re-train, with a **Reset Brain** button if needed.
+* **UX Polish From Live Testing (2026-12-23):**
+  1. **Tab-Scoped Inference & Sentence Strip:** Hid the Translated Sentence Strip and `LIVE TRANSLATION` HUD on `1. Eyes` and `2. Data` and paused live inference outside `3. Brain` so recording new clips never triggers distracting ghost predictions.
+  2. **Stricter Anti-Flicker Sentence Filter:** Raised stability requirement from 2 to **4 consecutive confident predictions (~0.65s)** and enforced a **1.2s pause between any two words** (2.8s for repeats) so hand transitions no longer insert accidental flicker words.
+  3. **All-Class Readiness Visibility in Brain Tab:** Added per-class status chips (`Ready (N)` vs. `Needs clips (N/2)`) plus an unsynced-data reminder in `3. Brain` so it's immediately clear which classes from `2. Data` will be trained vs. which still need ≥ 2 clips.
+
 
 
 

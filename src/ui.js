@@ -84,6 +84,7 @@ export function getUIElements() {
 
     // Brain / Training & Live Inference UI (Checkpoint 3)
     trainReadinessText: document.getElementById("train-readiness-text"),
+    brainClassesOverview: document.getElementById("brain-classes-overview"),
     epochsSelect: document.getElementById("epochs-select"),
     trainModelBtn: document.getElementById("train-model-btn"),
     clearBrainBtn: document.getElementById("clear-brain-btn"),
@@ -101,6 +102,7 @@ export function getUIElements() {
     predictionHudConf: document.getElementById("prediction-hud-conf"),
 
     // Translated Sentence Strip UI
+    sentenceStrip: document.getElementById("sentence-strip"),
     sentenceOutput: document.getElementById("sentence-output"),
     sentenceSpeakBtn: document.getElementById("sentence-speak-btn"),
     sentenceUndoBtn: document.getElementById("sentence-undo-btn"),
@@ -370,9 +372,10 @@ export function updateStorageBadge(ui, dataset) {
 }
 
 /**
- * Update the Brain tab's dataset readiness summary and Train button enabled state.
+ * Update the Brain tab's dataset readiness summary, per-class readiness pills,
+ * and Train button enabled state.
  */
-export function updateTrainReadiness(ui, dataset, isTraining) {
+export function updateTrainReadiness(ui, dataset, isTraining, hasUnsyncedData = false) {
   const trainable = dataset.getTrainableClasses(2);
   const trainableClips = trainable.reduce((sum, c) => sum + dataset.getSampleCount(c), 0);
 
@@ -380,10 +383,30 @@ export function updateTrainReadiness(ui, dataset, isTraining) {
     ui.trainReadinessText.textContent = "Need ≥ 2 gestures with ≥ 2 clips each";
     ui.trainReadinessText.classList.remove("is-normalized");
     ui.trainModelBtn.disabled = true;
-  } else {
-    ui.trainReadinessText.textContent = `${trainable.length} gestures · ${trainableClips} clips ready (80/20 split)`;
+  } else if (hasUnsyncedData) {
+    ui.trainReadinessText.textContent = `New data recorded (${trainable.length} ready) — click Train to update Brain`;
     ui.trainReadinessText.classList.add("is-normalized");
     ui.trainModelBtn.disabled = isTraining;
+  } else {
+    ui.trainReadinessText.textContent = `${trainable.length} of ${dataset.classes.length} gestures ready · ${trainableClips} clips (80/20 split)`;
+    ui.trainReadinessText.classList.add("is-normalized");
+    ui.trainModelBtn.disabled = isTraining;
+  }
+
+  // Render every class from Data tab so it's 100% obvious which ones are ready vs. need clips
+  if (ui.brainClassesOverview) {
+    ui.brainClassesOverview.replaceChildren();
+    dataset.classes.forEach((cls) => {
+      const count = dataset.getSampleCount(cls);
+      const ready = count >= 2;
+      const chip = document.createElement("span");
+      chip.className = `brain-class-chip mono ${ready ? "is-ready" : "is-needs-clips"}`;
+      chip.textContent = ready ? `${cls} (${count})` : `${cls} (${count}/2)`;
+      chip.title = ready
+        ? `${cls} has ${count} clips and will be included when you train`
+        : `${cls} needs at least 2 clips in the Data tab before the Brain can learn it`;
+      ui.brainClassesOverview.appendChild(chip);
+    });
   }
 }
 

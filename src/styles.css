@@ -330,6 +330,39 @@ body {
   gap: 10px;
 }
 
+.sentence-strip[hidden] {
+  display: none;
+}
+
+.brain-classes-overview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.brain-class-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
+  font-weight: 500;
+  border: 1px solid var(--border-subtle);
+}
+
+.brain-class-chip.is-ready {
+  color: var(--status-emerald);
+  background: var(--status-emerald-bg);
+  border-color: var(--status-emerald-border);
+}
+
+.brain-class-chip.is-needs-clips {
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.03);
+}
+
 .sentence-header {
   display: flex;
   flex-wrap: wrap;
