@@ -13,7 +13,7 @@
 
 import { GoogleGenAI } from "@google/genai";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 /**
  * Capture a lightweight JPEG snapshot (base64, without data-URL prefix) from the
