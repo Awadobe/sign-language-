@@ -99,6 +99,9 @@ export function getUIElements() {
     predictionHud: document.getElementById("prediction-hud"),
     predictionHudLabel: document.getElementById("prediction-hud-label"),
     predictionHudConf: document.getElementById("prediction-hud-conf"),
+    recordHud: document.getElementById("record-hud"),
+    recordHudEyebrow: document.getElementById("record-hud-eyebrow"),
+    recordHudValue: document.getElementById("record-hud-value"),
 
     // Translated Sentence Strip UI
     sentenceStrip: document.getElementById("sentence-strip"),

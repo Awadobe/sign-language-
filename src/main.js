@@ -158,7 +158,13 @@ function stopSession() {
   }
 
   state.isRunning = false;
+  state.isRecording = false;
+  state.isCountingDown = false;
   state.latestHands = [];
+  if (ui.recordHud) {
+    ui.recordHud.hidden = true;
+    ui.recordHud.classList.remove("is-countdown", "is-recording", "is-saved");
+  }
   stopWebcam(state.mediaStream, videoEl);
   state.mediaStream = null;
 
@@ -235,10 +241,13 @@ function processVideoLoop(nowMs) {
       // 2. Add it to our buffer
       state.recordBuffer.push(vector);
       
-      // 3. Update the UI Progress Bar
+      // 3. Update the UI Progress Bar & Viewport Recording HUD
       const progressPct = (state.recordBuffer.length / state.FRAMES_PER_SEQUENCE) * 100;
       ui.recordProgress.style.width = `${progressPct}%`;
-      ui.recordStatus.textContent = `Recording... ${state.recordBuffer.length}/${state.FRAMES_PER_SEQUENCE}`;
+      ui.recordStatus.textContent = `Recording… ${state.recordBuffer.length}/${state.FRAMES_PER_SEQUENCE}`;
+      if (ui.recordHudValue) {
+        ui.recordHudValue.textContent = `${state.recordBuffer.length} / ${state.FRAMES_PER_SEQUENCE}`;
+      }
 
       // 4. Check if we hit 60 frames
       if (state.recordBuffer.length >= state.FRAMES_PER_SEQUENCE) {
@@ -331,39 +340,96 @@ async function startRecording() {
   ui.undoClipBtn.disabled = true;
   ui.recordProgress.style.width = "0%";
 
-  // Optional brief delay (default 1s; configurable to 0s, 1s, or 3s)
+  // Smooth real-time countdown (updates every animation frame in 0.1s increments)
   if (delaySeconds > 0) {
+    const totalMs = delaySeconds * 1000;
+    const endTime = performance.now() + totalMs;
+
+    ui.recordProgress.style.transition = "none";
     ui.recordProgress.style.background = "var(--accent-amber)"; // Amber for countdown
-    for (let i = delaySeconds; i > 0; i--) {
-      ui.recordStatus.textContent = `Starting in ${i}s…`;
-      await new Promise((r) => setTimeout(r, 1000));
+    ui.recordProgress.style.width = "100%";
+
+    if (ui.recordHud) {
+      ui.recordHud.hidden = false;
+      ui.recordHud.classList.remove("is-recording", "is-saved");
+      ui.recordHud.classList.add("is-countdown");
+      ui.recordHudEyebrow.textContent = `Get Ready · ${state.selectedClass}`;
     }
+
+    await new Promise((resolve) => {
+      function tickCountdown() {
+        if (!state.isRecording || !state.isCountingDown) {
+          resolve();
+          return;
+        }
+        const remainingMs = Math.max(0, endTime - performance.now());
+        const remainingSec = (remainingMs / 1000).toFixed(1);
+        const pct = (remainingMs / totalMs) * 100;
+
+        ui.recordStatus.textContent = `Starting in ${remainingSec}s…`;
+        ui.recordProgress.style.width = `${pct.toFixed(1)}%`;
+        if (ui.recordHudValue) {
+          ui.recordHudValue.textContent = `${remainingSec}s`;
+        }
+
+        if (remainingMs <= 0) {
+          resolve();
+          return;
+        }
+        requestAnimationFrame(tickCountdown);
+      }
+      requestAnimationFrame(tickCountdown);
+    });
+
+    if (!state.isRecording) return;
   }
 
   // Begin capturing 60 consecutive frames (~2 seconds at 30 FPS)
   state.isCountingDown = false;
   state.recordBuffer = [];
+  ui.recordProgress.style.transition = "";
+  ui.recordProgress.style.width = "0%";
   ui.recordProgress.style.background = "var(--status-emerald)"; // Green for active record
   ui.recordStatus.textContent = `Recording… 0/${state.FRAMES_PER_SEQUENCE}`;
+
+  if (ui.recordHud) {
+    ui.recordHud.hidden = false;
+    ui.recordHud.classList.remove("is-countdown", "is-saved");
+    ui.recordHud.classList.add("is-recording");
+    ui.recordHudEyebrow.textContent = `● Recording · ${state.selectedClass}`;
+    ui.recordHudValue.textContent = `0 / ${state.FRAMES_PER_SEQUENCE}`;
+  }
 }
 
 function stopRecording() {
   state.isRecording = false;
   state.isCountingDown = false;
   state.recordBuffer = [];
+  ui.recordProgress.style.transition = "";
   ui.recordStatus.textContent = "Saved!";
   ui.recordProgress.style.background = "var(--accent-cyan)";
   ui.recordBtn.disabled = false;
-  
+
+  if (ui.recordHud) {
+    ui.recordHud.classList.remove("is-countdown", "is-recording");
+    ui.recordHud.classList.add("is-saved");
+    ui.recordHudEyebrow.textContent = state.selectedClass || "Clip";
+    ui.recordHudValue.textContent = "Saved ✓";
+  }
+
   // Re-render class list and individual clips so the new clip appears immediately
   refreshClassesList();
-  
+
   setTimeout(() => {
     if (!state.isRecording) {
       ui.recordProgress.style.width = "0%";
       ui.recordStatus.textContent = "Ready";
+      if (ui.recordHud) {
+        ui.recordHud.hidden = true;
+        ui.recordHud.classList.remove("is-countdown", "is-recording", "is-saved");
+      }
     }
-  }, 1500);
+  }, 1100);
 }
 
 /**

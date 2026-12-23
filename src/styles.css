@@ -1456,6 +1456,77 @@ input[type="checkbox"][switch]:focus-visible {
   background: var(--status-emerald);
 }
 
+/* Floating Viewport Countdown & Active Recording HUD */
+.record-hud {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 148px;
+  padding: 10px 22px;
+  border-radius: var(--radius-md);
+  background: rgba(11, 15, 23, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.record-hud[hidden] {
+  display: none;
+}
+
+.record-hud-eyebrow {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.record-hud-value {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.record-hud.is-countdown {
+  border-color: var(--accent-amber-border);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25), 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.record-hud.is-countdown .record-hud-eyebrow,
+.record-hud.is-countdown .record-hud-value {
+  color: var(--accent-amber);
+}
+
+.record-hud.is-recording {
+  border-color: var(--status-emerald-border);
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.28), 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.record-hud.is-recording .record-hud-eyebrow,
+.record-hud.is-recording .record-hud-value {
+  color: var(--status-emerald);
+}
+
+.record-hud.is-saved {
+  border-color: var(--accent-cyan-border);
+}
+
+.record-hud.is-saved .record-hud-value {
+  color: var(--accent-cyan);
+  font-size: 1.35rem;
+}
+
 @media (max-width: 1080px) {
   .studio-grid {
     grid-template-columns: 1fr;
