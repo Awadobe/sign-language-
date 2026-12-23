@@ -162,6 +162,31 @@ export class GestureDataset {
   }
 
   /**
+   * Count how many recorded clips contain real Lip Movement landmarks (186-float frames
+   * with non-zero mouth coordinates). Used in Checkpoint 4 to show multimodal readiness.
+   */
+  getLipClipCount() {
+    let count = 0;
+    for (const c of this.classes) {
+      const clips = this.data[c] || [];
+      for (const clip of clips) {
+        if (
+          Array.isArray(clip) &&
+          clip.some(
+            (frame) =>
+              Array.isArray(frame) &&
+              frame.length >= MULTIMODAL_FEATURE_SIZE &&
+              frame.slice(HAND_FEATURE_SIZE).some((v) => v !== 0)
+          )
+        ) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }
+
+  /**
    * Clear all recorded clips across every class (keeps class labels) and auto-save.
    */
   clearAll() {
@@ -223,24 +248,28 @@ function round4(n) {
   return Math.round(n * 10000) / 10000;
 }
 
+export const HAND_FEATURE_SIZE = 126; // 21 joints × 3 axes × 2 hands
+export const LIP_FEATURE_SIZE = 60; // 20 lip landmarks × 3 axes
+export const MULTIMODAL_FEATURE_SIZE = HAND_FEATURE_SIZE + LIP_FEATURE_SIZE; // 186
+
 /**
- * Extracts a flat 126-number feature vector from a single video frame.
- * (21 joints × 3 axes × up to 2 hands = 126 numbers).
+ * Extracts a flat feature vector from a single video frame:
+ *   - Hands Only: 126 floats (21 joints × 3 axes × up to 2 hands)
+ *   - Multimodal (Hands + Lips): 186 floats (126 hand floats + 60 mouth-centered lip floats)
  *
- * CORE AI CONCEPT (HYBRID SHAPE + MOTION REPRESENTATION):
- * - Joints #1–#20 are stored WRIST-RELATIVE (`pt - wrist`), capturing pure finger/hand shape.
- * - Joint #0 (Wrist) previously held wasted zeros (0, 0, 0), which erased arm movement
- *   (like waving "no") and vertical height (forehead "hello" vs. chest "my").
- * - Now we store the mirrored wrist position `(1 - wrist.x, wrist.y, wrist.z)` in slot #0.
- *   During training and live inference (`model.js`), `wrist.x` and `wrist.z` are converted
- *   into motion deltas relative to the start of the clip (staying left/right position-invariant!)
- *   while `wrist.y` preserves body height (forehead vs. chin vs. chest).
+ * CORE AI CONCEPT (HYBRID SHAPE + MOTION + MULTIMODAL FUSION):
+ * - Finger joints (#1–#20) are stored WRIST-RELATIVE (`pt - wrist`), capturing pure finger shape.
+ * - Wrist (#0) stores mirrored `(1 - wrist.x, wrist.y, wrist.z)` for arm motion & height cues.
+ * - Optional Lip landmarks (20 points) are centered around the mouth midpoint (`pt - mouthCenter`)
+ *   and scaled slightly so mouth opening/closing and lip rounding stay invariant to head position!
  *
  * @param {Array<{rawLandmarks: Array<{x:number,y:number,z:number}>}>} hands
- * @returns {Array<number>} Flat array of 126 floats
+ * @param {Array<{x:number,y:number,z:number}> | null} [lipLandmarks=null]
+ * @returns {Array<number>} Flat array of 126 (hands-only) or 186 (multimodal) floats
  */
-export function extractFeatureVector(hands) {
-  const vector = new Array(126).fill(0);
+export function extractFeatureVector(hands, lipLandmarks = null) {
+  const hasLips = Array.isArray(lipLandmarks) && lipLandmarks.length === 20;
+  const vector = new Array(hasLips ? MULTIMODAL_FEATURE_SIZE : HAND_FEATURE_SIZE).fill(0);
   const numHands = Math.min(hands.length, 2);
 
   for (let i = 0; i < numHands; i++) {
@@ -261,6 +290,31 @@ export function extractFeatureVector(hands) {
       vector[offset + ptIdx * 3 + 0] = round4(pt.x);
       vector[offset + ptIdx * 3 + 1] = round4(pt.y);
       vector[offset + ptIdx * 3 + 2] = round4(pt.z);
+    }
+  }
+
+  // Append 20 mouth-centered lip landmarks (60 floats) when FaceLandmarker is enabled
+  if (hasLips) {
+    let cx = 0;
+    let cy = 0;
+    let cz = 0;
+    for (const pt of lipLandmarks) {
+      cx += 1 - pt.x; // mirrored X
+      cy += pt.y;
+      cz += pt.z;
+    }
+    cx /= lipLandmarks.length;
+    cy /= lipLandmarks.length;
+    cz /= lipLandmarks.length;
+
+    // Scale mouth-relative offsets (×3) so tiny lip openings have comparable magnitude to finger offsets
+    const LIP_SCALE = 3.0;
+    for (let i = 0; i < lipLandmarks.length; i++) {
+      const pt = lipLandmarks[i];
+      const base = HAND_FEATURE_SIZE + i * 3;
+      vector[base + 0] = round4(((1 - pt.x) - cx) * LIP_SCALE);
+      vector[base + 1] = round4((pt.y - cy) * LIP_SCALE);
+      vector[base + 2] = round4((pt.z - cz) * LIP_SCALE);
     }
   }
 

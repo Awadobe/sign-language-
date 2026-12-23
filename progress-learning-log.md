@@ -142,6 +142,28 @@ A browser-based AI experiment testing whether a lightweight custom neural networ
   3. **Decluttered Brain Tab & Pending-Training Rows:** Removed the overcrowded all-class chip wall in `3. Brain` to restore clean whitespace. Now only gestures with **≥ 2 recorded clips** appear directly in the Confidence Bars list—trained gestures animate live (`0%–100%`), while newly recorded gestures not yet trained into the saved Brain (`my`, `Name`) show a clean `Needs training` badge with a prompt to click **Train Model** so the Brain never looks mysteriously stuck on older words.
   4. **Sentence Cooldown Bug Fix (`=== 4` → `>= 4`):** Fixed a subtle bug in `handleSentenceAppend()` where a sign held at 100% (like `Name`) was permanently skipped if its 4th consecutive frame arrived during the 1.2s cooldown from a preceding word (like `Nice`). Switching to `>= 4` and resetting the streak after appending ensures held signs always register as soon as the cooldown clears.
   5. **60-FPS Wall-Clock Stability & Confidence Margin (`700ms` + `25%` lead):** Discovered that on a 60 FPS webcam, counting 4 predictions only lasted ~200ms—so briefly lifting two hands to form `Name` triggered a 200ms false `Nice` right before `Name` locked in. Replaced frame counting with true wall-clock holding (`700ms` continuous) plus a **≥ 25% confidence margin** over the runner-up guess so transition flickers between similar 2-handed signs are completely filtered out.
+  6. **Live 0.1s Recording Countdown HUD (`index.html`, `src/styles.css`, `src/main.js`):** Replaced the static `"Starting in 1s…"` text with a smooth `requestAnimationFrame` 0.1-second live countdown (`1.0s → 0.9s → … → 0.1s`) paired with a draining amber progress bar and a floating top-center viewport HUD (`Get Ready` → `● Recording 0/60` → `Saved ✓`) so signers can keep their eyes on the webcam while getting hands into position.
+
+---
+
+### \[Checkpoint 4\] The "Experiment" — Multimodal Fusion (Hands + Lips) & Cloud Vision Benchmark
+
+* **Date:** 2026-12-23
+* **What We Built:**
+  * **Part A — Multimodal Lip Tracking (`src/faceTracker.js`, `src/renderer.js`, `src/dataset.js`, `src/model.js`):**
+    * Added lazy-loaded MediaPipe `FaceLandmarker` (`VIDEO` mode, GPU → CPU fallback) with a synced **Track Lip Movement** toggle in both `1. Eyes` and `4. Experiment`.
+    * Extracted **20 key outer + inner lip landmarks** (60 mouth-centered floats) instead of all 478 face points to give the neural network clean lip-shape/opening cues without cheek/forehead noise, rendered live as a crisp magenta lip contour on the mirrored canvas.
+    * Upgraded `extractFeatureVector()` to produce **186-float** multimodal frames (`126` hands + `60` lips) while staying 100% backwards-compatible with existing 126-float clips in `localStorage`.
+    * Added **`compareHandsVsMultimodal()`** in `src/model.js`, which trains **Model A (Hands Only, 126 pts)** and **Model B (Hands + Lips, 186 pts)** on the **exact same stratified 80/20 split** so validation accuracy and latency comparisons are completely fair, plus a one-click **Use Model B Live** button.
+  * **Part B — Local Brain vs. Cloud Vision AI (`src/benchmark.js`, `index.html`, `src/styles.css`, `src/ui.js`, `src/main.js`):**
+    * Installed the official Google Gen AI SDK (`@google/genai`) and unlocked the **`4. Experiment`** tab in both the top roadmap strip and Research Control panel.
+    * Built a live **Head-to-Head Race**: pick the ground-truth sign, perform it once (with the 1.0s live HUD countdown), and the app captures 60 skeleton frames for our **Local Brain** AND 3 chronological JPEG keyframes (Start, Mid, End) for **Gemini (`gemini-2.5-flash`)**, logging Accuracy %, exact Latency (ms), and Speedup Factor (`~N× faster locally`) into a live table with **Export CSV** for demo slides.
+    * Kept API keys strictly client-side (local `.env.local` via `VITE_GEMINI_API_KEY` or password-masked `sessionStorage` input—never committed to GitHub).
+* **Core AI Concepts Demonstrated:**
+  * **Multimodal Fusion:** Combining two complementary signals (Hands + Lips) into one joint feature vector (`186` floats) so mouthing a word disambiguates signs with nearly identical hand shapes.
+  * **Controlled A/B Evaluation:** Evaluating two feature sets on the *exact same* train/validation split removes random-split luck from the accuracy comparison.
+  * **Edge vs. Cloud Latency Tradeoff:** Comparing local 3D-skeleton inference (~5–20 ms, zero network, 100% private) against cloud multimodal vision APIs (~800–2,000+ ms over HTTP) on the exact same live gesture.
+
 
 
 

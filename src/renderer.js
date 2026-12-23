@@ -92,12 +92,17 @@ function computeVideoRect(canvasW, canvasH, videoW, videoH) {
 }
 
 /**
- * Render one frame: mirrored webcam video + skeletal overlay for every detected hand.
+ * Render one frame: mirrored webcam video + skeletal overlay for every detected hand
+ * + optional lip contour overlay when FaceLandmarker multimodal mode is enabled.
  *
  * @param {CanvasRenderingContext2D} ctx
  * @param {HTMLVideoElement} video
  * @param {Array<{ handedness: "Left"|"Right", rawLandmarks: Array<{x:number,y:number,z:number}> }>} hands
- * @param {{ showLandmarkIds: boolean }} options
+ * @param {{
+ *   showLandmarkIds: boolean,
+ *   outerLip?: Array<{x:number,y:number,z:number}> | null,
+ *   innerLip?: Array<{x:number,y:number,z:number}> | null
+ * }} options
  */
 export function renderFrame(ctx, video, hands, options) {
   const { width: canvasW, height: canvasH } = ctx.canvas;
@@ -123,10 +128,66 @@ export function renderFrame(ctx, video, hands, options) {
   ctx.drawImage(video, 0, 0, rect.width, rect.height);
   ctx.restore();
 
-  // 3. Draw skeletal overlays for each detected hand (up to 2)
+  // 3. Draw optional lip contour overlay (Checkpoint 4: Multimodal Fusion)
+  if (options.outerLip && options.innerLip) {
+    drawLipContour(ctx, options.outerLip, options.innerLip, rect, dpr);
+  }
+
+  // 4. Draw skeletal overlays for each detected hand (up to 2)
   for (const hand of hands) {
     drawHandSkeleton(ctx, hand, rect, dpr, options.showLandmarkIds);
   }
+}
+
+/**
+ * Draw crisp outer & inner lip contours on the mirrored canvas so users can see
+ * mouth-shape tracking live during Multimodal (Hands + Lips) experiments.
+ */
+function drawLipContour(ctx, outerLip, innerLip, rect, dpr) {
+  const outerPts = outerLip.map((lm) => projectLandmark(lm, rect));
+  const innerPts = innerLip.map((lm) => projectLandmark(lm, rect));
+
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  // Outer lip ring (vivid violet-magenta)
+  if (outerPts.length > 2) {
+    ctx.beginPath();
+    ctx.moveTo(outerPts[0].x, outerPts[0].y);
+    for (let i = 1; i < outerPts.length; i++) {
+      ctx.lineTo(outerPts[i].x, outerPts[i].y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = "rgba(232, 121, 249, 0.9)";
+    ctx.lineWidth = 2.0 * dpr;
+    ctx.stroke();
+  }
+
+  // Inner lip opening (soft lavender fill + stroke)
+  if (innerPts.length > 2) {
+    ctx.beginPath();
+    ctx.moveTo(innerPts[0].x, innerPts[0].y);
+    for (let i = 1; i < innerPts.length; i++) {
+      ctx.lineTo(innerPts[i].x, innerPts[i].y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "rgba(232, 121, 249, 0.16)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(240, 171, 252, 0.85)";
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.stroke();
+  }
+
+  // Subtle lip landmark dots
+  ctx.fillStyle = "#F0ABFC";
+  for (const pt of outerPts) {
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 2.2 * dpr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
 }
 
 /**

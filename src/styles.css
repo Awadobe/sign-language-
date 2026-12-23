@@ -588,6 +588,10 @@ body {
   box-shadow: 0 0 0 2px var(--accent-amber);
 }
 
+.swatch-lips {
+  background: #e879f9;
+}
+
 /* Stage Overlay (Idle / Loading / Permission Error) */
 .stage-overlay {
   position: absolute;
@@ -1525,6 +1529,159 @@ input[type="checkbox"][switch]:focus-visible {
 .record-hud.is-saved .record-hud-value {
   color: var(--accent-cyan);
   font-size: 1.35rem;
+}
+
+/* ==========================================================================
+   Checkpoint 4: Experiment Tab (Multimodal A/B & Gemini Benchmark)
+   ========================================================================== */
+
+.ab-results-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ab-results-grid[hidden] {
+  display: none;
+}
+
+.ab-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ab-card.is-multimodal {
+  border-color: rgba(232, 121, 249, 0.35);
+}
+
+.ab-acc {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ab-meta {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.ab-delta-banner {
+  grid-column: 1 / -1;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-align: center;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.ab-delta-banner.is-gain {
+  background: var(--status-emerald-bg);
+  border-color: var(--status-emerald-border);
+  color: var(--status-emerald);
+}
+
+.bench-field {
+  margin-bottom: 10px;
+}
+
+.bench-field .text-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 0.78rem;
+}
+
+.bench-controls-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.bench-select-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bench-select-wrap .select-input {
+  width: 100%;
+}
+
+.bench-status {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.bench-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.bench-summary[hidden] {
+  display: none;
+}
+
+.bench-stat {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bench-stat-val {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.bench-speedup-pill {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--accent-cyan-soft);
+  border: 1px solid var(--accent-cyan-border);
+  color: var(--accent-cyan);
+}
+
+.bench-table td,
+.bench-table th {
+  font-size: 0.74rem;
+  padding: 7px 6px;
+}
+
+.bench-hit {
+  color: var(--status-emerald);
+  font-weight: 600;
+}
+
+.bench-miss {
+  color: #fda4af;
+  font-weight: 600;
+}
+
+.bench-ms {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--text-secondary);
 }
 
 @media (max-width: 1080px) {

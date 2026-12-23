@@ -53,6 +53,8 @@ export function getUIElements() {
 
     normalizeToggle: document.getElementById("normalize-toggle"),
     landmarkIdsToggle: document.getElementById("landmark-ids-toggle"),
+    lipTrackingToggle: document.getElementById("lip-tracking-toggle"),
+    legendLips: document.getElementById("legend-lips"),
     coordModeCaption: document.getElementById("coord-mode-caption"),
     handSelector: document.getElementById("hand-selector"),
     handTabButtons: Array.from(document.querySelectorAll(".hand-tab")),
@@ -109,6 +111,34 @@ export function getUIElements() {
     sentenceSpeakBtn: document.getElementById("sentence-speak-btn"),
     sentenceUndoBtn: document.getElementById("sentence-undo-btn"),
     sentenceClearBtn: document.getElementById("sentence-clear-btn"),
+
+    // Checkpoint 4: Experiment Tab (Multimodal A/B & Gemini Benchmark)
+    expLipToggle: document.getElementById("exp-lip-toggle"),
+    lipClipsBadge: document.getElementById("lip-clips-badge"),
+    compareModelsBtn: document.getElementById("compare-models-btn"),
+    activateMultimodalBtn: document.getElementById("activate-multimodal-btn"),
+    compareStatus: document.getElementById("compare-status"),
+    compareProgress: document.getElementById("compare-progress"),
+    abResultsGrid: document.getElementById("ab-results-grid"),
+    abHandsAcc: document.getElementById("ab-hands-acc"),
+    abHandsMeta: document.getElementById("ab-hands-meta"),
+    abMultiAcc: document.getElementById("ab-multi-acc"),
+    abMultiMeta: document.getElementById("ab-multi-meta"),
+    abDeltaBanner: document.getElementById("ab-delta-banner"),
+
+    geminiApiKeyInput: document.getElementById("gemini-api-key"),
+    benchGroundTruthSelect: document.getElementById("bench-ground-truth"),
+    benchRunBtn: document.getElementById("bench-run-btn"),
+    benchStatus: document.getElementById("bench-status"),
+    benchSummary: document.getElementById("bench-summary"),
+    benchLocalSummary: document.getElementById("bench-local-summary"),
+    benchCloudSummary: document.getElementById("bench-cloud-summary"),
+    benchSpeedupPill: document.getElementById("bench-speedup-pill"),
+    benchTableWrap: document.getElementById("bench-table-wrap"),
+    benchResultsBody: document.getElementById("bench-results-body"),
+    benchFooterActions: document.getElementById("bench-footer-actions"),
+    benchExportCsvBtn: document.getElementById("bench-export-csv-btn"),
+    benchClearBtn: document.getElementById("bench-clear-btn"),
   };
 }
 
@@ -553,6 +583,137 @@ export function renderSentenceStrip(ui, words, hasTrainedBrain) {
     chip.className = `sentence-word-chip ${idx === words.length - 1 ? "is-latest" : ""}`;
     chip.textContent = word;
     ui.sentenceOutput.appendChild(chip);
+  });
+}
+
+/**
+ * Update Checkpoint 4 Multimodal readiness & Ground-Truth dropdown options.
+ */
+export function updateExperimentReadiness(ui, dataset, trainedLabels, isBusy) {
+  const trainable = dataset.getTrainableClasses(2);
+  const lipClips = dataset.getLipClipCount();
+  const totalClips = dataset.getTotalSamples();
+
+  if (ui.lipClipsBadge) {
+    ui.lipClipsBadge.textContent =
+      lipClips > 0
+        ? `${lipClips}/${totalClips} clips include lip movement`
+        : "0 clips with lip data yet — turn on Lip Tracking & record in 2. Data";
+  }
+
+  if (ui.compareModelsBtn) {
+    ui.compareModelsBtn.disabled = trainable.length < 2 || isBusy;
+  }
+
+  // Sync Ground-Truth dropdown with the currently trained Brain's vocabulary
+  if (ui.benchGroundTruthSelect) {
+    const prev = ui.benchGroundTruthSelect.value;
+    ui.benchGroundTruthSelect.replaceChildren();
+
+    if (!trainedLabels || trainedLabels.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "Train Brain first…";
+      ui.benchGroundTruthSelect.appendChild(opt);
+    } else {
+      trainedLabels.forEach((lbl) => {
+        const opt = document.createElement("option");
+        opt.value = lbl;
+        opt.textContent = lbl;
+        ui.benchGroundTruthSelect.appendChild(opt);
+      });
+      if (trainedLabels.includes(prev)) {
+        ui.benchGroundTruthSelect.value = prev;
+      }
+    }
+  }
+
+  if (ui.benchRunBtn) {
+    ui.benchRunBtn.disabled = !trainedLabels || trainedLabels.length < 2 || isBusy;
+  }
+}
+
+/**
+ * Render side-by-side results for Model A (Hands Only) vs. Model B (Hands + Lips).
+ */
+export function renderABComparison(ui, result) {
+  if (!result || !ui.abResultsGrid) return;
+  ui.abResultsGrid.hidden = false;
+
+  const handsPct = Math.round((result.handsOnly.valAcc || 0) * 100);
+  const multiPct = Math.round((result.multimodal.valAcc || 0) * 100);
+  const deltaPct = Math.round((result.deltaAcc || 0) * 100);
+
+  ui.abHandsAcc.textContent = `${handsPct}%`;
+  ui.abHandsMeta.textContent = `126 pts · ${result.handsOnly.latencyMs.toFixed(1)} ms`;
+
+  ui.abMultiAcc.textContent = `${multiPct}%`;
+  ui.abMultiMeta.textContent = `186 pts · ${result.multimodal.latencyMs.toFixed(1)} ms`;
+
+  const sign = deltaPct > 0 ? "+" : "";
+  ui.abDeltaBanner.textContent =
+    deltaPct > 0
+      ? `Multimodal Gain: ${sign}${deltaPct}% validation accuracy on the same ${result.valCount}-clip exam`
+      : deltaPct === 0
+      ? `Tie (${handsPct}% vs ${multiPct}%) on this ${result.valCount}-clip exam — record more clips with lips to see separation`
+      : `Delta: ${deltaPct}% (${handsPct}% vs ${multiPct}%) — record clips with Lip Tracking ON for similar signs`;
+  ui.abDeltaBanner.classList.toggle("is-gain", deltaPct > 0);
+}
+
+/**
+ * Render the Head-to-Head Local Brain vs. Gemini Vision benchmark table & summary.
+ */
+export function renderBenchmarkResults(ui, entries, summary) {
+  const hasEntries = entries && entries.length > 0;
+
+  if (ui.benchSummary) ui.benchSummary.hidden = !hasEntries;
+  if (ui.benchTableWrap) ui.benchTableWrap.hidden = !hasEntries;
+  if (ui.benchFooterActions) ui.benchFooterActions.hidden = !hasEntries;
+
+  if (!hasEntries) return;
+
+  ui.benchLocalSummary.textContent = `${Math.round(summary.localAcc)}% · ${summary.localAvgMs.toFixed(1)} ms`;
+  ui.benchCloudSummary.textContent = `${Math.round(summary.cloudAcc)}% · ${Math.round(summary.cloudAvgMs)} ms`;
+  ui.benchSpeedupPill.textContent =
+    summary.speedup >= 1.5
+      ? `Local Brain is ~${Math.round(summary.speedup)}× faster than Cloud Vision (${summary.total} trial${summary.total === 1 ? "" : "s"})`
+      : `${summary.total} trial${summary.total === 1 ? "" : "s"} logged`;
+
+  ui.benchResultsBody.replaceChildren();
+  entries.forEach((row) => {
+    const tr = document.createElement("tr");
+
+    const tdSign = document.createElement("td");
+    tdSign.textContent = row.groundTruth;
+    tdSign.style.fontWeight = "600";
+
+    const tdLocal = document.createElement("td");
+    const localSpan = document.createElement("span");
+    localSpan.className = row.localCorrect ? "bench-hit" : "bench-miss";
+    localSpan.textContent = `${row.localCorrect ? "✓" : "✗"} ${row.localLabel}`;
+    const localMs = document.createElement("span");
+    localMs.className = "bench-ms mono";
+    localMs.textContent = `${row.localLatencyMs.toFixed(1)} ms (${Math.round(row.localConfidence * 100)}%)`;
+    tdLocal.appendChild(localSpan);
+    tdLocal.appendChild(localMs);
+
+    const tdCloud = document.createElement("td");
+    const cloudSpan = document.createElement("span");
+    cloudSpan.className = row.cloudCorrect ? "bench-hit" : "bench-miss";
+    cloudSpan.textContent = `${row.cloudCorrect ? "✓" : "✗"} ${row.cloudLabel}`;
+    if (row.cloudReasoning) {
+      cloudSpan.title = row.cloudReasoning;
+    }
+    const cloudMs = document.createElement("span");
+    cloudMs.className = "bench-ms mono";
+    cloudMs.textContent = `${Math.round(row.cloudLatencyMs)} ms (${Math.round(row.cloudConfidence * 100)}%)`;
+    tdCloud.appendChild(cloudSpan);
+    tdCloud.appendChild(cloudMs);
+
+    tr.appendChild(tdSign);
+    tr.appendChild(tdLocal);
+    tr.appendChild(tdCloud);
+    ui.benchResultsBody.appendChild(tr);
   });
 }
 

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sign-to-Text Lab · Checkpoint 1</title>
+    <title>Sign-to-Text Lab · Checkpoint 4</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -27,7 +27,7 @@
           </div>
           <div class="brand-copy">
             <h1>Sign-to-Text Lab</h1>
-            <span class="checkpoint-pill">Checkpoint 3 &middot; Training &amp; Live Inference</span>
+            <span class="checkpoint-pill">Checkpoint 4 &middot; Multimodal &amp; Benchmark</span>
           </div>
         </div>
 
@@ -52,11 +52,11 @@
                 <span class="step-label">Brain</span>
               </button>
             </li>
-            <li class="roadmap-step is-upcoming" title="Coming in Checkpoint 4">
-              <span class="roadmap-btn is-disabled">
+            <li class="roadmap-step" data-target="tab-experiment">
+              <button type="button" class="roadmap-btn">
                 <span class="step-num">4</span>
                 <span class="step-label">Experiment</span>
-              </span>
+              </button>
             </li>
           </ol>
         </nav>
@@ -115,6 +115,10 @@
               <span class="legend-item">
                 <span class="legend-swatch swatch-wrist" aria-hidden="true"></span>
                 #0 Wrist Anchor
+              </span>
+              <span id="legend-lips" class="legend-item" hidden>
+                <span class="legend-swatch swatch-lips" aria-hidden="true"></span>
+                Lips (20 pts)
               </span>
             </div>
 
@@ -211,6 +215,7 @@
             <button class="tab-btn is-active" data-target="tab-inspector">1. Eyes</button>
             <button class="tab-btn" data-target="tab-dataset">2. Data</button>
             <button class="tab-btn" data-target="tab-brain">3. Brain</button>
+            <button class="tab-btn" data-target="tab-experiment">4. Experiment</button>
           </nav>
 
           <!-- TAB 1: INSPECTOR (The "Eyes") -->
@@ -249,6 +254,16 @@
                   <span class="toggle-desc">Label each hand joint number on the overlay</span>
                 </label>
                 <input id="landmark-ids-toggle" type="checkbox" switch />
+              </div>
+
+              <div class="divider" role="separator"></div>
+
+              <div class="toggle-row">
+                <label class="toggle-label" for="lip-tracking-toggle">
+                  <span class="toggle-title">Track Lip Movement (Multimodal)</span>
+                  <span class="toggle-desc">Add 20 mouth landmarks via FaceLandmarker</span>
+                </label>
+                <input id="lip-tracking-toggle" type="checkbox" switch />
               </div>
             </section>
 
@@ -486,6 +501,135 @@
               <p>
                 We automatically hold back <strong>20% of your clips</strong> as an unseen "final exam" (Validation) while the AI studies the other 80%.
                 As <strong>Loss</strong> drops toward <code class="mono">0.00</code> and <strong>Val Accuracy</strong> rises toward <code class="mono">100%</code>, your model is genuinely learning the motion—and the <strong>Confidence Threshold</strong> filters out low-certainty guesses.
+              </p>
+            </section>
+          </div>
+
+          <!-- TAB 4: EXPERIMENT (Checkpoint 4 — Multimodal Fusion & Cloud Benchmark) -->
+          <div id="tab-experiment" class="tab-pane" hidden>
+            <!-- Part A: Multimodal Fusion (Model A: Hands Only vs. Model B: Hands + Lips) -->
+            <section class="inspector-card">
+              <div class="card-header-inline" style="margin-bottom: 8px;">
+                <div>
+                  <h3>Part A · Hands vs. Hands + Lips</h3>
+                  <span id="lip-clips-badge" class="mode-tag">0 clips with lip data</span>
+                </div>
+              </div>
+
+              <div class="toggle-row" style="margin-bottom: 12px;">
+                <label class="toggle-label" for="exp-lip-toggle">
+                  <span class="toggle-title">Track Lip Movement</span>
+                  <span class="toggle-desc">Enable FaceLandmarker before recording in 2. Data to capture mouth shapes</span>
+                </label>
+                <input id="exp-lip-toggle" type="checkbox" switch />
+              </div>
+
+              <div class="record-controls">
+                <button id="compare-models-btn" class="btn btn-primary" type="button" disabled>
+                  Compare A vs. B
+                </button>
+                <button id="activate-multimodal-btn" class="btn btn-secondary btn-sm" type="button" hidden>
+                  Use Model B Live
+                </button>
+                <div id="compare-status" class="record-status mono">Ready</div>
+              </div>
+
+              <div class="progress-bar-container" style="margin-bottom: 12px;">
+                <div id="compare-progress" class="progress-bar-fill" style="width: 0%;"></div>
+              </div>
+
+              <div id="ab-results-grid" class="ab-results-grid" hidden>
+                <div class="ab-card">
+                  <span class="meta-label">Model A · Hands Only</span>
+                  <span id="ab-hands-acc" class="ab-acc mono">--%</span>
+                  <span id="ab-hands-meta" class="ab-meta mono">126 pts · -- ms</span>
+                </div>
+                <div class="ab-card is-multimodal">
+                  <span class="meta-label">Model B · Hands + Lips</span>
+                  <span id="ab-multi-acc" class="ab-acc mono">--%</span>
+                  <span id="ab-multi-meta" class="ab-meta mono">186 pts · -- ms</span>
+                </div>
+                <div id="ab-delta-banner" class="ab-delta-banner mono">Delta: --</div>
+              </div>
+            </section>
+
+            <!-- Part B: Head-to-Head Benchmark (Local Brain vs. Gemini Vision API) -->
+            <section class="inspector-card">
+              <div class="card-header-inline" style="margin-bottom: 8px;">
+                <div>
+                  <h3>Part B · Local Brain vs. Gemini</h3>
+                  <span class="mode-tag">Live accuracy &amp; latency (ms) race</span>
+                </div>
+              </div>
+
+              <div class="bench-field">
+                <label for="gemini-api-key" class="meta-label" style="margin-bottom: 4px; display: block;">
+                  Gemini API Key <span style="font-weight:400; text-transform:none; letter-spacing:0;">(stays in your browser only)</span>
+                </label>
+                <input
+                  id="gemini-api-key"
+                  type="password"
+                  class="text-input mono"
+                  placeholder="AIza… (or set VITE_GEMINI_API_KEY in .env.local)"
+                  autocomplete="off"
+                />
+              </div>
+
+              <div class="bench-controls-row">
+                <label class="bench-select-wrap" for="bench-ground-truth">
+                  <span class="meta-label" style="margin:0;">Sign You Will Perform</span>
+                  <select id="bench-ground-truth" class="select-input">
+                    <option value="">Train Brain first…</option>
+                  </select>
+                </label>
+                <button id="bench-run-btn" class="btn btn-primary" type="button" disabled>
+                  Run Race
+                </button>
+              </div>
+              <div id="bench-status" class="bench-status mono">Train or load a Brain to unlock head-to-head tests.</div>
+
+              <!-- Running Aggregate Summary -->
+              <div id="bench-summary" class="bench-summary" hidden>
+                <div class="bench-stat">
+                  <span class="meta-label">Local Brain</span>
+                  <span id="bench-local-summary" class="bench-stat-val mono">--% · -- ms</span>
+                </div>
+                <div class="bench-stat">
+                  <span class="meta-label">Gemini Cloud</span>
+                  <span id="bench-cloud-summary" class="bench-stat-val mono">--% · -- ms</span>
+                </div>
+                <div id="bench-speedup-pill" class="bench-speedup-pill mono">--× faster locally</div>
+              </div>
+
+              <!-- Trial-by-Trial Table -->
+              <div id="bench-table-wrap" class="table-scroll" hidden>
+                <table class="coords-table bench-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Sign</th>
+                      <th scope="col">Local</th>
+                      <th scope="col">Gemini</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bench-results-body"></tbody>
+                </table>
+              </div>
+
+              <div id="bench-footer-actions" class="storage-controls" hidden style="margin-top: 10px;">
+                <button id="bench-export-csv-btn" class="btn btn-secondary btn-sm" type="button">Export CSV</button>
+                <button id="bench-clear-btn" class="btn btn-danger btn-sm" type="button" style="margin-left:auto;">Clear Log</button>
+              </div>
+            </section>
+
+            <!-- Plain-English Experiment Callout -->
+            <section class="callout-card" aria-label="Why Multimodal Fusion and Edge Benchmarking matter">
+              <div class="callout-header">
+                <span class="callout-badge">AI Concept</span>
+                <h3>Multimodal Fusion &amp; Edge vs. Cloud</h3>
+              </div>
+              <p>
+                <strong>Multimodal Fusion</strong> combines two senses (<strong>Hands + Lips</strong>) into one neural network so mouthing a word helps separate similar hand signs.
+                Racing our local skeleton Brain against <strong>Gemini Vision</strong> proves why edge AI matters: running locally on 186 numbers takes ~10–20 ms, while uploading video frames to the cloud takes ~1,000+ ms.
               </p>
             </section>
           </div>

@@ -10,16 +10,24 @@
 
 import { startWebcam, stopWebcam } from "./camera.js";
 import { createHandLandmarker, detectHandsOnFrame } from "./handTracker.js";
+import { createFaceLandmarker, detectLipsOnFrame } from "./faceTracker.js";
 import { clearCanvas, observeCanvasSize, renderFrame } from "./renderer.js";
 import { GestureDataset, extractFeatureVector } from "./dataset.js";
 import {
   SEQUENCE_LENGTH,
   clearTrainedBrain,
+  compareHandsVsMultimodal,
   loadTrainedBrain,
   predictSequence,
   saveTrainedBrain,
   trainGestureModel,
 } from "./model.js";
+import {
+  captureKeyframeBase64,
+  classifyWithGemini,
+  exportBenchmarkCSV,
+  summarizeBenchmark,
+} from "./benchmark.js";
 import {
   getUIElements,
   setAppViewState,
@@ -32,6 +40,9 @@ import {
   updateTrainingMetrics,
   updateLivePredictionUI,
   renderSentenceStrip,
+  updateExperimentReadiness,
+  renderABComparison,
+  renderBenchmarkResults,
 } from "./ui.js";
 
 // Progressive enhancement for <input type="checkbox" switch> on browsers without native support
@@ -71,17 +82,36 @@ const state = {
   wristRelative: false,
   showLandmarkIds: false,
 
+  // Checkpoint 4 (Part A): Multimodal FaceLandmarker (Lip Tracking)
+  faceLandmarker: null,
+  isFaceLoading: false,
+  lipTrackingEnabled: false,
+  latestLips: null,
+  latestOuterLip: null,
+  latestInnerLip: null,
+  isComparing: false,
+  pendingMultimodalModel: null,
+  pendingMultimodalMeta: null,
+
+  // Checkpoint 4 (Part B): Local Brain vs. Gemini Vision Benchmark
+  isBenchmarking: false,
+  benchBuffer: [],
+  benchKeyframes: [],
+  benchGroundTruth: "",
+  benchmarkEntries: [],
+
   // Dataset Recording State (Checkpoint 2)
   selectedClass: null,
   isRecording: false,
   isCountingDown: false,
-  recordBuffer: [], // Will hold 30 frames
+  recordBuffer: [], // Will hold 60 frames
   FRAMES_PER_SEQUENCE: SEQUENCE_LENGTH,
 
   // Neural Network Training & Live Inference State (Checkpoint 3)
   activeTab: "tab-inspector",
   trainedModel: null,
   trainedLabels: [],
+  trainedMode: "hands",
   hasUnsyncedData: false,
   isTraining: false,
   isLivePredicting: false,
@@ -159,8 +189,12 @@ function stopSession() {
 
   state.isRunning = false;
   state.isRecording = false;
+  state.isBenchmarking = false;
   state.isCountingDown = false;
   state.latestHands = [];
+  state.latestLips = null;
+  state.latestOuterLip = null;
+  state.latestInnerLip = null;
   if (ui.recordHud) {
     ui.recordHud.hidden = true;
     ui.recordHud.classList.remove("is-countdown", "is-recording", "is-saved");
@@ -198,14 +232,28 @@ function processVideoLoop(nowMs) {
     state.lastTimestampMs = safeTimestamp;
 
     // Run 21-point hand detection on the fresh camera frame
-    const { hands, latencyMs } = detectHandsOnFrame(
+    const { hands, latencyMs: handLatencyMs } = detectHandsOnFrame(
       state.handLandmarker,
       videoEl,
       safeTimestamp
     );
 
+    // Optional Checkpoint 4: Run FaceLandmarker (20 lip landmarks) when Multimodal mode is ON
+    let totalLatencyMs = handLatencyMs;
+    if (state.lipTrackingEnabled && state.faceLandmarker) {
+      const lipRes = detectLipsOnFrame(state.faceLandmarker, videoEl, safeTimestamp);
+      state.latestLips = lipRes.lipLandmarks;
+      state.latestOuterLip = lipRes.outerLip;
+      state.latestInnerLip = lipRes.innerLip;
+      totalLatencyMs += lipRes.latencyMs;
+    } else {
+      state.latestLips = null;
+      state.latestOuterLip = null;
+      state.latestInnerLip = null;
+    }
+
     state.latestHands = hands;
-    state.lastLatencyMs = latencyMs;
+    state.lastLatencyMs = totalLatencyMs;
 
     // Calculate exponentially smoothed FPS across newly processed camera frames
     if (state.lastFpsFrameTime > 0) {
@@ -224,23 +272,25 @@ function processVideoLoop(nowMs) {
     updateHudTelemetry(ui, {
       fps: state.smoothedFps,
       handCount: hands.length,
-      latencyMs,
+      latencyMs: totalLatencyMs,
     });
     updateInspector(ui, hands, {
       wristRelative: state.wristRelative,
       selectedHandIndex: state.selectedHandIndex,
     });
 
+    const activeLips = state.lipTrackingEnabled ? state.latestLips : null;
+
     // -------------------------------------------------------------
-    // RECORDING ENGINE (Checkpoint 2)
+    // RECORDING ENGINE (Checkpoint 2 + Checkpoint 4 Multimodal)
     // -------------------------------------------------------------
     if (state.isRecording && !state.isCountingDown) {
-      // 1. Extract 126-length feature vector from the raw hands
-      const vector = extractFeatureVector(hands);
-      
+      // 1. Extract 126-float (Hands) or 186-float (Hands + Lips) feature vector
+      const vector = extractFeatureVector(hands, activeLips);
+
       // 2. Add it to our buffer
       state.recordBuffer.push(vector);
-      
+
       // 3. Update the UI Progress Bar & Viewport Recording HUD
       const progressPct = (state.recordBuffer.length / state.FRAMES_PER_SEQUENCE) * 100;
       ui.recordProgress.style.width = `${progressPct}%`;
@@ -251,10 +301,31 @@ function processVideoLoop(nowMs) {
 
       // 4. Check if we hit 60 frames
       if (state.recordBuffer.length >= state.FRAMES_PER_SEQUENCE) {
-        // Save to dataset and stop recording
         dataset.addSequence(state.selectedClass, [...state.recordBuffer]);
         if (state.trainedModel) state.hasUnsyncedData = true;
         stopRecording();
+      }
+    }
+
+    // -------------------------------------------------------------
+    // BENCHMARK CAPTURE ENGINE (Checkpoint 4 — Local vs. Gemini Race)
+    // -------------------------------------------------------------
+    if (state.isBenchmarking && !state.isCountingDown) {
+      const vector = extractFeatureVector(hands, activeLips);
+      state.benchBuffer.push(vector);
+      const count = state.benchBuffer.length;
+
+      if (ui.recordHudValue) {
+        ui.recordHudValue.textContent = `${count} / ${state.FRAMES_PER_SEQUENCE}`;
+      }
+
+      // Capture 3 chronological keyframes (Start, Middle, End) for Gemini Vision
+      if (count === 6 || count === 30 || count === 54) {
+        state.benchKeyframes.push(captureKeyframeBase64(canvasEl));
+      }
+
+      if (count >= state.FRAMES_PER_SEQUENCE) {
+        finishBenchmarkRace();
       }
     }
 
@@ -266,13 +337,14 @@ function processVideoLoop(nowMs) {
       state.isLivePredicting &&
       state.trainedModel &&
       !state.isRecording &&
+      !state.isBenchmarking &&
       !state.isTraining
     ) {
       if (hands.length > 0) {
         state.emptyHandFrames = 0;
 
-        // Maintain a rolling 30-frame window of wrist-relative hand geometry
-        state.liveFrameBuffer.push(extractFeatureVector(hands));
+        // Maintain a rolling 60-frame window of wrist-relative hand (+ optional lip) geometry
+        state.liveFrameBuffer.push(extractFeatureVector(hands, activeLips));
         if (state.liveFrameBuffer.length > SEQUENCE_LENGTH) {
           state.liveFrameBuffer.shift();
         }
@@ -317,9 +389,11 @@ function processVideoLoop(nowMs) {
     }
   }
 
-  // Paint the mirrored webcam feed + skeletal overlay onto the canvas
+  // Paint the mirrored webcam feed + skeletal (+ optional lip) overlay onto the canvas
   renderFrame(ctx, videoEl, state.latestHands, {
     showLandmarkIds: state.showLandmarkIds,
+    outerLip: state.lipTrackingEnabled ? state.latestOuterLip : null,
+    innerLip: state.lipTrackingEnabled ? state.latestInnerLip : null,
   });
 
   state.rafId = requestAnimationFrame(processVideoLoop);
@@ -472,6 +546,12 @@ function refreshClassesList() {
     getPendingUntrainedLabels(),
     state.hasUnsyncedData
   );
+  updateExperimentReadiness(
+    ui,
+    dataset,
+    state.trainedLabels,
+    state.isTraining || state.isComparing || state.isBenchmarking
+  );
   syncBrainVisibility();
 }
 
@@ -503,10 +583,14 @@ async function startModelTraining() {
   }
 
   const epochs = Number(ui.epochsSelect.value) || 30;
+  // Automatically train in Multimodal (Hands + Lips) mode when lip tracking is active and lip clips exist
+  const mode =
+    state.lipTrackingEnabled && dataset.getLipClipCount() > 0 ? "multimodal" : "hands";
 
   try {
     const result = await trainGestureModel(dataset, {
       epochs,
+      mode,
       onEpochEnd: (metrics) => {
         updateTrainingMetrics(ui, metrics);
         ui.trainStatus.textContent = `Epoch ${metrics.epoch}/${metrics.totalEpochs}`;
@@ -515,21 +599,24 @@ async function startModelTraining() {
 
     state.trainedModel = result.model;
     state.trainedLabels = result.labels;
+    state.trainedMode = result.mode;
     state.hasUnsyncedData = false;
     state.liveFrameBuffer = [];
     state.framesSinceLastPredict = 0;
 
     // Auto-save the trained brain (~130 KB) into browser IndexedDB for instant reload
     const saved = await saveTrainedBrain(result.model, result.labels, {
+      mode: result.mode,
       valAcc: result.finalValAcc,
       trainCount: result.trainCount,
       valCount: result.valCount,
     });
 
+    const modeTag = result.mode === "multimodal" ? "Hands+Lips" : "Hands";
     ui.trainProgress.style.background = "var(--status-emerald)";
     ui.trainStatus.textContent = saved
-      ? `Saved (${result.trainCount} train / ${result.valCount} val)`
-      : `Trained (${result.trainCount} train / ${result.valCount} val)`;
+      ? `Saved ${modeTag} (${result.trainCount}/${result.valCount})`
+      : `Trained ${modeTag} (${result.trainCount}/${result.valCount})`;
     ui.clearBrainBtn.hidden = false;
 
     // Automatically turn on Live Sign Prediction so the user can test right away!
@@ -537,6 +624,7 @@ async function startModelTraining() {
     ui.livePredictToggle.checked = true;
     state.isLivePredicting = true;
     syncBrainVisibility();
+    updateExperimentReadiness(ui, dataset, state.trainedLabels, false);
   } catch (err) {
     console.error("Model training failed:", err);
     ui.trainStatus.textContent = err?.message || "Training failed";
@@ -631,9 +719,11 @@ async function restoreSavedBrain() {
 
   state.trainedModel = loaded.model;
   state.trainedLabels = loaded.labels;
+  state.trainedMode = loaded.meta?.mode || "hands";
   state.isLivePredicting = true;
 
-  ui.trainStatus.textContent = `Loaded saved brain (${loaded.labels.length} signs)`;
+  const modeLabel = state.trainedMode === "multimodal" ? "Hands+Lips" : "Hands";
+  ui.trainStatus.textContent = `Loaded ${modeLabel} (${loaded.labels.length} signs)`;
   ui.trainProgress.style.width = "100%";
   ui.trainProgress.style.background = "var(--status-emerald)";
   if (typeof loaded.meta?.valAcc === "number") {
@@ -650,7 +740,251 @@ async function restoreSavedBrain() {
     getPendingUntrainedLabels(),
     state.hasUnsyncedData
   );
+  updateExperimentReadiness(ui, dataset, state.trainedLabels, false);
   syncBrainVisibility();
+}
+
+// ============================================================================
+// Checkpoint 4: Multimodal Fusion (FaceLandmarker) & Gemini Vision Benchmark
+// ============================================================================
+
+async function setLipTrackingEnabled(enabled) {
+  if (enabled && !state.faceLandmarker && !state.isFaceLoading) {
+    state.isFaceLoading = true;
+    if (ui.compareStatus) ui.compareStatus.textContent = "Loading FaceLandmarker…";
+    try {
+      const { landmarker } = await createFaceLandmarker();
+      state.faceLandmarker = landmarker;
+    } catch (err) {
+      console.error("Failed to load MediaPipe FaceLandmarker:", err);
+      alert("Could not load MediaPipe FaceLandmarker. Check your internet connection and try again.");
+      enabled = false;
+    } finally {
+      state.isFaceLoading = false;
+      if (ui.compareStatus) ui.compareStatus.textContent = "Ready";
+    }
+  }
+
+  state.lipTrackingEnabled = enabled;
+  if (ui.lipTrackingToggle) ui.lipTrackingToggle.checked = enabled;
+  if (ui.expLipToggle) ui.expLipToggle.checked = enabled;
+  if (ui.legendLips) ui.legendLips.hidden = !enabled;
+}
+
+async function runMultimodalComparison() {
+  if (state.isComparing || state.isTraining || state.isRecording || state.isBenchmarking) return;
+
+  state.isComparing = true;
+  ui.compareModelsBtn.disabled = true;
+  ui.activateMultimodalBtn.hidden = true;
+  ui.compareProgress.style.width = "0%";
+  ui.compareProgress.style.background = "var(--accent-cyan)";
+  ui.compareStatus.textContent = "Preparing split…";
+
+  if (state.pendingMultimodalModel) {
+    state.pendingMultimodalModel.dispose();
+    state.pendingMultimodalModel = null;
+  }
+
+  const epochs = Number(ui.epochsSelect?.value) || 30;
+
+  try {
+    const result = await compareHandsVsMultimodal(dataset, {
+      epochs,
+      onProgress: (stage, pct) => {
+        ui.compareStatus.textContent = stage;
+        ui.compareProgress.style.width = `${Math.min(100, pct).toFixed(1)}%`;
+      },
+    });
+
+    // Dispose Model A (we only keep Model B ready if user wants to activate it live)
+    result.handsOnly.model.dispose();
+    state.pendingMultimodalModel = result.multimodal.model;
+    state.pendingMultimodalMeta = {
+      labels: result.labels,
+      valAcc: result.multimodal.valAcc,
+      trainCount: result.trainCount,
+      valCount: result.valCount,
+    };
+
+    renderABComparison(ui, result);
+    ui.compareProgress.style.width = "100%";
+    ui.compareProgress.style.background = "var(--status-emerald)";
+    ui.compareStatus.textContent = "Comparison complete";
+    ui.activateMultimodalBtn.hidden = false;
+  } catch (err) {
+    console.error("A/B comparison failed:", err);
+    ui.compareStatus.textContent = err?.message || "Comparison failed";
+  } finally {
+    state.isComparing = false;
+    updateExperimentReadiness(ui, dataset, state.trainedLabels, false);
+  }
+}
+
+async function activatePendingMultimodalModel() {
+  if (!state.pendingMultimodalModel || !state.pendingMultimodalMeta) return;
+
+  if (state.trainedModel) {
+    state.trainedModel.dispose();
+  }
+
+  state.trainedModel = state.pendingMultimodalModel;
+  state.trainedLabels = state.pendingMultimodalMeta.labels;
+  state.trainedMode = "multimodal";
+  state.pendingMultimodalModel = null;
+  state.hasUnsyncedData = false;
+  state.liveFrameBuffer = [];
+
+  await setLipTrackingEnabled(true);
+  await saveTrainedBrain(state.trainedModel, state.trainedLabels, {
+    mode: "multimodal",
+    valAcc: state.pendingMultimodalMeta.valAcc,
+    trainCount: state.pendingMultimodalMeta.trainCount,
+    valCount: state.pendingMultimodalMeta.valCount,
+  });
+
+  ui.activateMultimodalBtn.hidden = true;
+  ui.compareStatus.textContent = "Model B (Hands + Lips) is now active!";
+  ui.trainStatus.textContent = `Saved Hands+Lips (${state.trainedLabels.length} signs)`;
+  ui.clearBrainBtn.hidden = false;
+  ui.livePredictToggle.disabled = false;
+  ui.livePredictToggle.checked = true;
+  state.isLivePredicting = true;
+  syncBrainVisibility();
+}
+
+async function startBenchmarkRace() {
+  if (state.isBenchmarking || state.isRecording || state.isTraining || state.isComparing) return;
+  if (!state.trainedModel || state.trainedLabels.length < 2) {
+    ui.benchStatus.textContent = "Train your Brain first in tab 3.";
+    return;
+  }
+  if (!state.isRunning) {
+    ui.benchStatus.textContent = "Start the camera first to capture a live sign.";
+    return;
+  }
+
+  const apiKey = (ui.geminiApiKeyInput?.value || "").trim();
+  if (!apiKey) {
+    ui.benchStatus.textContent = "Enter your Gemini API key above to race against Cloud Vision.";
+    ui.geminiApiKeyInput?.focus();
+    return;
+  }
+
+  const groundTruth = ui.benchGroundTruthSelect?.value;
+  if (!groundTruth) return;
+
+  // Keep key in sessionStorage only (cleared when tab closes; never committed)
+  try {
+    window.sessionStorage.setItem("sign-to-text-lab:gemini-key", apiKey);
+  } catch {
+    // Ignore storage restriction
+  }
+
+  state.isBenchmarking = true;
+  state.isCountingDown = true;
+  state.benchGroundTruth = groundTruth;
+  state.benchBuffer = [];
+  state.benchKeyframes = [];
+  ui.benchRunBtn.disabled = true;
+  ui.benchStatus.textContent = `Get ready to sign "${groundTruth}"…`;
+
+  // Crisp 1.0s live countdown on the viewport HUD
+  const totalMs = 1000;
+  const endTime = performance.now() + totalMs;
+  if (ui.recordHud) {
+    ui.recordHud.hidden = false;
+    ui.recordHud.classList.remove("is-recording", "is-saved");
+    ui.recordHud.classList.add("is-countdown");
+    ui.recordHudEyebrow.textContent = `Race · ${groundTruth}`;
+  }
+
+  await new Promise((resolve) => {
+    function tick() {
+      if (!state.isBenchmarking || !state.isCountingDown) {
+        resolve();
+        return;
+      }
+      const rem = Math.max(0, endTime - performance.now());
+      if (ui.recordHudValue) ui.recordHudValue.textContent = `${(rem / 1000).toFixed(1)}s`;
+      if (rem <= 0) {
+        resolve();
+        return;
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  });
+
+  if (!state.isBenchmarking) return;
+
+  state.isCountingDown = false;
+  ui.benchStatus.textContent = `Capturing "${groundTruth}" (60 frames + 3 keyframes)…`;
+  if (ui.recordHud) {
+    ui.recordHud.classList.remove("is-countdown", "is-saved");
+    ui.recordHud.classList.add("is-recording");
+    ui.recordHudEyebrow.textContent = `● Racing · ${groundTruth}`;
+    ui.recordHudValue.textContent = `0 / ${state.FRAMES_PER_SEQUENCE}`;
+  }
+}
+
+async function finishBenchmarkRace() {
+  const capturedSeq = [...state.benchBuffer];
+  const keyframes = [...state.benchKeyframes];
+  const groundTruth = state.benchGroundTruth;
+
+  state.isBenchmarking = false;
+  state.isCountingDown = false;
+  state.benchBuffer = [];
+  state.benchKeyframes = [];
+
+  if (ui.recordHud) {
+    ui.recordHud.hidden = true;
+    ui.recordHud.classList.remove("is-countdown", "is-recording", "is-saved");
+  }
+
+  // 1. Run Local Brain immediately and time it
+  const t0Local = performance.now();
+  const localPred = predictSequence(state.trainedModel, state.trainedLabels, capturedSeq);
+  const localLatencyMs = performance.now() - t0Local;
+
+  ui.benchStatus.textContent = `Local Brain finished in ${localLatencyMs.toFixed(1)} ms (${localPred.topLabel}). Waiting for Gemini Cloud…`;
+
+  // 2. Send the 3 keyframes to Gemini Vision via @google/genai and time it
+  try {
+    const apiKey = (ui.geminiApiKeyInput?.value || "").trim();
+    const cloudPred = await classifyWithGemini({
+      apiKey,
+      keyframesBase64: keyframes,
+      vocabulary: state.trainedLabels,
+    });
+
+    const entry = {
+      groundTruth,
+      localMode: state.trainedMode === "multimodal" ? "Hands+Lips" : "Hands",
+      localLabel: localPred.topLabel,
+      localConfidence: localPred.topConfidence,
+      localCorrect: localPred.topLabel.toLowerCase() === groundTruth.toLowerCase(),
+      localLatencyMs,
+      cloudLabel: cloudPred.label,
+      cloudConfidence: cloudPred.confidence,
+      cloudReasoning: cloudPred.reasoning,
+      cloudCorrect: cloudPred.label.toLowerCase() === groundTruth.toLowerCase(),
+      cloudLatencyMs: cloudPred.latencyMs,
+      timestamp: new Date().toISOString(),
+    };
+
+    state.benchmarkEntries.unshift(entry);
+    const summary = summarizeBenchmark(state.benchmarkEntries);
+    renderBenchmarkResults(ui, state.benchmarkEntries, summary);
+
+    ui.benchStatus.textContent = `Done! Local: ${entry.localLabel} (${localLatencyMs.toFixed(1)} ms) vs. Gemini: ${entry.cloudLabel} (${Math.round(cloudPred.latencyMs)} ms)`;
+  } catch (err) {
+    console.error("Gemini benchmark failed:", err);
+    ui.benchStatus.textContent = `Gemini error: ${err?.message || "Check API key & network"}`;
+  } finally {
+    updateExperimentReadiness(ui, dataset, state.trainedLabels, false);
+  }
 }
 
 // ============================================================================
@@ -824,6 +1158,7 @@ ui.clearBrainBtn.addEventListener("click", async () => {
   ui.metricValAcc.textContent = "--";
 
   updateTrainReadiness(ui, dataset, state.isTraining, getPendingUntrainedLabels(), false);
+  updateExperimentReadiness(ui, dataset, state.trainedLabels, false);
   syncBrainVisibility();
 });
 
@@ -865,6 +1200,53 @@ ui.thresholdSlider.addEventListener("input", (event) => {
   state.confidenceThreshold = pct / 100;
   ui.thresholdValue.textContent = `${pct}%`;
 });
+
+// --- Checkpoint 4: Multimodal Lip Tracking & Gemini Benchmark Wiring ---
+ui.lipTrackingToggle?.addEventListener("change", (event) => {
+  setLipTrackingEnabled(event.target.checked);
+});
+
+ui.expLipToggle?.addEventListener("change", (event) => {
+  setLipTrackingEnabled(event.target.checked);
+});
+
+ui.compareModelsBtn?.addEventListener("click", () => {
+  runMultimodalComparison();
+});
+
+ui.activateMultimodalBtn?.addEventListener("click", () => {
+  activatePendingMultimodalModel();
+});
+
+ui.benchRunBtn?.addEventListener("click", () => {
+  startBenchmarkRace();
+});
+
+ui.benchExportCsvBtn?.addEventListener("click", () => {
+  if (state.benchmarkEntries.length > 0) {
+    exportBenchmarkCSV(state.benchmarkEntries);
+  }
+});
+
+ui.benchClearBtn?.addEventListener("click", () => {
+  state.benchmarkEntries = [];
+  renderBenchmarkResults(ui, [], summarizeBenchmark([]));
+  ui.benchStatus.textContent = "Benchmark log cleared.";
+});
+
+// Pre-fill Gemini API key from local .env.local (if set) or current browser sessionStorage
+if (ui.geminiApiKeyInput) {
+  const envKey = import.meta.env.VITE_GEMINI_API_KEY || "";
+  let sessionKey = "";
+  try {
+    sessionKey = window.sessionStorage.getItem("sign-to-text-lab:gemini-key") || "";
+  } catch {
+    sessionKey = "";
+  }
+  if (envKey || sessionKey) {
+    ui.geminiApiKeyInput.value = envKey || sessionKey;
+  }
+}
 
 // Clean up webcam stream if the user closes or refreshes the tab
 window.addEventListener("beforeunload", () => {

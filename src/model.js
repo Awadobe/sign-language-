@@ -13,25 +13,39 @@
  */
 
 import * as tf from "@tensorflow/tfjs";
+import { HAND_FEATURE_SIZE, MULTIMODAL_FEATURE_SIZE } from "./dataset.js";
 
 export const SEQUENCE_LENGTH = 60; // ~2.0 seconds at 30 FPS for full arm/chest-to-hand signs
-export const FEATURE_SIZE = 126;
+export const FEATURE_SIZE = HAND_FEATURE_SIZE; // Default 126 (hands only)
 
 const BRAIN_MODEL_KEY = "indexeddb://sign-to-text-lab-brain-v1";
 const BRAIN_META_KEY = "sign-to-text-lab:brain-meta:v1";
 
 /**
+ * Resolve feature width from model mode ("hands" = 126, "multimodal" = 186).
+ */
+export function getFeatureSizeForMode(mode = "hands") {
+  return mode === "multimodal" ? MULTIMODAL_FEATURE_SIZE : HAND_FEATURE_SIZE;
+}
+
+/**
+ * Pad or slice a single frame to the exact target feature size so legacy 126-float
+ * clips and new 186-float (Hands + Lips) clips work seamlessly together.
+ */
+function fitFrameLength(frame, featureSize) {
+  if (!Array.isArray(frame)) return new Array(featureSize).fill(0);
+  if (frame.length === featureSize) return [...frame];
+  if (frame.length > featureSize) return frame.slice(0, featureSize);
+  return [...frame, ...new Array(featureSize - frame.length).fill(0)];
+}
+
+/**
  * Resample any recorded sequence (e.g., an older 30-frame clip) to `targetLength`
  * frames using nearest-neighbor time indexing.
- *
- * WHY THIS MATTERS IN ML:
- * Neural networks require every training input to have the exact same tensor shape
- * ([60, 126]). Resampling lets older 30-frame clips work seamlessly alongside new
- * 60-frame clips without throwing a shape mismatch error.
  */
-function normalizeSequenceLength(seq, targetLength = SEQUENCE_LENGTH) {
+function normalizeSequenceLength(seq, targetLength = SEQUENCE_LENGTH, featureSize = FEATURE_SIZE) {
   if (!Array.isArray(seq) || seq.length === 0) {
-    return Array.from({ length: targetLength }, () => new Array(FEATURE_SIZE).fill(0));
+    return Array.from({ length: targetLength }, () => new Array(featureSize).fill(0));
   }
   if (seq.length === targetLength) return seq;
 
@@ -52,10 +66,11 @@ function normalizeSequenceLength(seq, targetLength = SEQUENCE_LENGTH) {
  *     or moving toward the chest stands out while staying left/right position-invariant!
  *   - Wrist Y (slot #0): centered around screen midpoint (`wrist.y - 0.5`) so the AI
  *     can distinguish forehead height ("hello") from chest height ("my").
+ *   - Lip landmarks (indices 126–185, multimodal mode only): already mouth-centered.
  */
-function prepareSequenceFeatures(seq) {
-  const resampled = normalizeSequenceLength(seq, SEQUENCE_LENGTH);
-  const processed = resampled.map((frame) => [...frame]);
+function prepareSequenceFeatures(seq, featureSize = FEATURE_SIZE) {
+  const resampled = normalizeSequenceLength(seq, SEQUENCE_LENGTH, featureSize);
+  const processed = resampled.map((frame) => fitFrameLength(frame, featureSize));
 
   // Process Hand 1 (offset 0) and Hand 2 (offset 63) independently
   for (const offset of [0, 63]) {
@@ -119,7 +134,22 @@ function shuffleArray(items) {
  *   valY: number[],
  * }}
  */
-export function buildTrainValSplit(dataset) {
+export function buildTrainValSplit(dataset, mode = "hands", rawSplit = null) {
+  const featureSize = getFeatureSizeForMode(mode);
+
+  // If a raw split was already created (for fair A/B comparison on the exact same clips),
+  // reuse the exact same train/val clip assignments and just project to `featureSize`.
+  if (rawSplit) {
+    return {
+      labels: rawSplit.labels,
+      featureSize,
+      trainX: rawSplit.trainPairs.map((p) => prepareSequenceFeatures(p.seq, featureSize)),
+      trainY: rawSplit.trainPairs.map((p) => p.classIndex),
+      valX: rawSplit.valPairs.map((p) => prepareSequenceFeatures(p.seq, featureSize)),
+      valY: rawSplit.valPairs.map((p) => p.classIndex),
+    };
+  }
+
   const labels = dataset.getTrainableClasses(2);
   if (labels.length < 2) {
     throw new Error(
@@ -137,10 +167,10 @@ export function buildTrainValSplit(dataset) {
     const splitIndex = Math.max(1, clips.length - valCount);
 
     clips.slice(0, splitIndex).forEach((seq) => {
-      trainPairs.push({ seq: prepareSequenceFeatures(seq), classIndex });
+      trainPairs.push({ seq, classIndex });
     });
     clips.slice(splitIndex).forEach((seq) => {
-      valPairs.push({ seq: prepareSequenceFeatures(seq), classIndex });
+      valPairs.push({ seq, classIndex });
     });
   });
 
@@ -150,32 +180,29 @@ export function buildTrainValSplit(dataset) {
 
   return {
     labels,
-    trainX: shuffledTrain.map((p) => p.seq),
+    featureSize,
+    rawSplit: { labels, trainPairs: shuffledTrain, valPairs: shuffledVal },
+    trainX: shuffledTrain.map((p) => prepareSequenceFeatures(p.seq, featureSize)),
     trainY: shuffledTrain.map((p) => p.classIndex),
-    valX: shuffledVal.map((p) => p.seq),
+    valX: shuffledVal.map((p) => prepareSequenceFeatures(p.seq, featureSize)),
     valY: shuffledVal.map((p) => p.classIndex),
   };
 }
 
 /**
- * Create a compact temporal 1D-CNN sequence classifier for [60, 126] hand motion clips.
- *
- * WHY MAXPOOLING + FLATTEN INSTEAD OF GLOBAL AVERAGE POOLING:
- * Averaging all 60 frames into one summary loses *order* (whether fingers started bent
- * and opened up like "hello", or folded inward like "my"). Using two MaxPooling1D layers
- * compresses 60 frames → 20 → 5 ordered time buckets (Start, Early, Mid, Late, End)
- * so the neural network preserves both motion sequence AND hand shape!
+ * Create a compact temporal 1D-CNN sequence classifier for [60, featureSize] clips.
  *
  * @param {number} numClasses
+ * @param {number} [featureSize=126]
  * @returns {tf.Sequential}
  */
-function createSequenceClassifier(numClasses) {
+function createSequenceClassifier(numClasses, featureSize = FEATURE_SIZE) {
   const model = tf.sequential();
 
   // Layer 1: Scan 5-frame motion snippets across the 60-frame clip
   model.add(
     tf.layers.conv1d({
-      inputShape: [SEQUENCE_LENGTH, FEATURE_SIZE],
+      inputShape: [SEQUENCE_LENGTH, featureSize],
       filters: 32,
       kernelSize: 5,
       padding: "same",
@@ -234,19 +261,24 @@ function createSequenceClassifier(numClasses) {
  */
 export async function trainGestureModel(dataset, options = {}) {
   const epochs = options.epochs ?? 30;
-  const { labels, trainX, trainY, valX, valY } = buildTrainValSplit(dataset);
+  const mode = options.mode ?? "hands";
+  const { labels, featureSize, trainX, trainY, valX, valY } = buildTrainValSplit(
+    dataset,
+    mode,
+    options.rawSplit || null
+  );
   const numClasses = labels.length;
 
   // Convert JS arrays into GPU/CPU TensorFlow tensors
-  const xTrainTensor = tf.tensor3d(trainX, [trainX.length, SEQUENCE_LENGTH, FEATURE_SIZE]);
+  const xTrainTensor = tf.tensor3d(trainX, [trainX.length, SEQUENCE_LENGTH, featureSize]);
   const yTrainIndices = tf.tensor1d(trainY, "int32");
   const yTrainTensor = tf.oneHot(yTrainIndices, numClasses);
 
-  const xValTensor = tf.tensor3d(valX, [valX.length, SEQUENCE_LENGTH, FEATURE_SIZE]);
+  const xValTensor = tf.tensor3d(valX, [valX.length, SEQUENCE_LENGTH, featureSize]);
   const yValIndices = tf.tensor1d(valY, "int32");
   const yValTensor = tf.oneHot(yValIndices, numClasses);
 
-  const model = createSequenceClassifier(numClasses);
+  const model = createSequenceClassifier(numClasses, featureSize);
 
   let finalValAcc = 0;
   let finalLoss = 0;
@@ -289,6 +321,8 @@ export async function trainGestureModel(dataset, options = {}) {
     return {
       model,
       labels,
+      mode,
+      featureSize,
       trainCount: trainX.length,
       valCount: valX.length,
       finalValAcc,
@@ -306,19 +340,98 @@ export async function trainGestureModel(dataset, options = {}) {
 }
 
 /**
- * Run live prediction on the latest 30-frame sliding window.
- * Uses `tf.tidy()` so every temporary tensor is automatically cleaned up after inference.
+ * Controlled A/B Experiment (Checkpoint 4):
+ * Train Model A (Hands Only, 126 features) and Model B (Hands + Lips, 186 features)
+ * on the EXACT SAME 80/20 train/validation split so the accuracy comparison is 100% fair!
+ *
+ * @param {import('./dataset.js').GestureDataset} dataset
+ * @param {{ epochs?: number, onProgress?: (stage: string, pct: number) => void }} options
+ */
+export async function compareHandsVsMultimodal(dataset, options = {}) {
+  const epochs = options.epochs ?? 30;
+  const { rawSplit, valX } = buildTrainValSplit(dataset, "multimodal");
+
+  // Train Model A: Hands Only (126 floats)
+  const handsRes = await trainGestureModel(dataset, {
+    epochs,
+    mode: "hands",
+    rawSplit,
+    onEpochEnd: ({ epoch, totalEpochs }) => {
+      if (options.onProgress) {
+        options.onProgress(
+          `Training Model A (Hands Only) · Epoch ${epoch}/${totalEpochs}`,
+          (epoch / (totalEpochs * 2)) * 100
+        );
+      }
+    },
+  });
+
+  // Measure single-clip inference speed for Model A
+  const sampleSeq = rawSplit.valPairs[0]?.seq || [];
+  const t0A = performance.now();
+  predictSequence(handsRes.model, handsRes.labels, sampleSeq, "hands");
+  const handsLatencyMs = performance.now() - t0A;
+
+  // Train Model B: Hands + Lips (186 floats)
+  const multiRes = await trainGestureModel(dataset, {
+    epochs,
+    mode: "multimodal",
+    rawSplit,
+    onEpochEnd: ({ epoch, totalEpochs }) => {
+      if (options.onProgress) {
+        options.onProgress(
+          `Training Model B (Hands + Lips) · Epoch ${epoch}/${totalEpochs}`,
+          50 + (epoch / (totalEpochs * 2)) * 100
+        );
+      }
+    },
+  });
+
+  // Measure single-clip inference speed for Model B
+  const t0B = performance.now();
+  predictSequence(multiRes.model, multiRes.labels, sampleSeq, "multimodal");
+  const multiLatencyMs = performance.now() - t0B;
+
+  return {
+    labels: handsRes.labels,
+    trainCount: handsRes.trainCount,
+    valCount: valX.length,
+    handsOnly: {
+      model: handsRes.model,
+      valAcc: handsRes.finalValAcc,
+      loss: handsRes.finalLoss,
+      latencyMs: handsLatencyMs,
+    },
+    multimodal: {
+      model: multiRes.model,
+      valAcc: multiRes.finalValAcc,
+      loss: multiRes.finalLoss,
+      latencyMs: multiLatencyMs,
+    },
+    deltaAcc: multiRes.finalValAcc - handsRes.finalValAcc,
+  };
+}
+
+/**
+ * Run live prediction on the latest 60-frame sliding window.
+ * Automatically inspects the model's input shape (126 vs. 186) so both Hands-Only
+ * and Multimodal (Hands + Lips) models work without any shape mismatch.
  *
  * @param {tf.Sequential} model
  * @param {string[]} labels
- * @param {number[][]} frameBuffer - Array of 30 frames (each length 126)
- * @returns {{ topLabel: string, topConfidence: number, scores: Array<{ label: string, confidence: number }> }}
+ * @param {number[][]} frameBuffer
+ * @param {"hands"|"multimodal"|null} [modeOverride=null]
  */
-export function predictSequence(model, labels, frameBuffer) {
-  const prepared = prepareSequenceFeatures(frameBuffer);
+export function predictSequence(model, labels, frameBuffer, modeOverride = null) {
+  const modelFeatureSize = model?.inputs?.[0]?.shape?.[2];
+  const featureSize = modeOverride
+    ? getFeatureSizeForMode(modeOverride)
+    : modelFeatureSize || FEATURE_SIZE;
+
+  const prepared = prepareSequenceFeatures(frameBuffer, featureSize);
 
   const probabilities = tf.tidy(() => {
-    const input = tf.tensor3d([prepared], [1, SEQUENCE_LENGTH, FEATURE_SIZE]);
+    const input = tf.tensor3d([prepared], [1, SEQUENCE_LENGTH, featureSize]);
     const output = model.predict(input);
     return Array.from(output.dataSync());
   });
@@ -350,6 +463,7 @@ export async function saveTrainedBrain(model, labels, meta = {}) {
     await model.save(BRAIN_MODEL_KEY);
     const payload = {
       labels,
+      mode: meta.mode ?? "hands",
       valAcc: meta.valAcc ?? null,
       trainCount: meta.trainCount ?? null,
       valCount: meta.valCount ?? null,
