@@ -767,6 +767,7 @@ async function setLipTrackingEnabled(enabled) {
 
   state.lipTrackingEnabled = enabled;
   if (ui.lipTrackingToggle) ui.lipTrackingToggle.checked = enabled;
+  if (ui.dataLipToggle) ui.dataLipToggle.checked = enabled;
   if (ui.expLipToggle) ui.expLipToggle.checked = enabled;
   if (ui.legendLips) ui.legendLips.hidden = !enabled;
 }
@@ -1203,6 +1204,10 @@ ui.thresholdSlider.addEventListener("input", (event) => {
 
 // --- Checkpoint 4: Multimodal Lip Tracking & Gemini Benchmark Wiring ---
 ui.lipTrackingToggle?.addEventListener("change", (event) => {
+  setLipTrackingEnabled(event.target.checked);
+});
+
+ui.dataLipToggle?.addEventListener("change", (event) => {
   setLipTrackingEnabled(event.target.checked);
 });
 

@@ -259,6 +259,42 @@ function createSequenceClassifier(numClasses, featureSize = FEATURE_SIZE) {
  *   finalLoss: number
  * }>}
  */
+/**
+ * Gentle training-only data augmentation for small sign-language datasets:
+ * Creates realistic variations (slight time shift + tiny coordinate noise) ONLY
+ * on training clips (never on Validation!) so a 5-clip dataset generalizes cleanly
+ * instead of confusing similar signs like "Nice", "Stop", and "Name".
+ */
+function augmentSequence(seq, shiftFrames = 0, noiseStd = 0.012) {
+  const len = seq.length;
+  return seq.map((_, t) => {
+    const srcIdx = Math.max(0, Math.min(len - 1, t + shiftFrames));
+    const frame = seq[srcIdx];
+    return frame.map((v) => {
+      // Keep zero-padded absent hands/lips cleanly at 0
+      if (v === 0) return 0;
+      return v + (Math.random() * 2 - 1) * noiseStd;
+    });
+  });
+}
+
+function expandTrainingWithAugmentation(trainX, trainY) {
+  const augX = [];
+  const augY = [];
+  for (let i = 0; i < trainX.length; i++) {
+    // 1. Original clip
+    augX.push(trainX[i]);
+    augY.push(trainY[i]);
+    // 2. Slightly earlier start (-3 frames) + tiny angle jitter
+    augX.push(augmentSequence(trainX[i], -3, 0.012));
+    augY.push(trainY[i]);
+    // 3. Slightly later start (+3 frames) + tiny angle jitter
+    augX.push(augmentSequence(trainX[i], 3, 0.012));
+    augY.push(trainY[i]);
+  }
+  return { augX, augY };
+}
+
 export async function trainGestureModel(dataset, options = {}) {
   const epochs = options.epochs ?? 30;
   const mode = options.mode ?? "hands";
@@ -269,9 +305,12 @@ export async function trainGestureModel(dataset, options = {}) {
   );
   const numClasses = labels.length;
 
+  // Triple the training set with gentle time-shift & jitter (Validation stays 100% untouched!)
+  const { augX, augY } = expandTrainingWithAugmentation(trainX, trainY);
+
   // Convert JS arrays into GPU/CPU TensorFlow tensors
-  const xTrainTensor = tf.tensor3d(trainX, [trainX.length, SEQUENCE_LENGTH, featureSize]);
-  const yTrainIndices = tf.tensor1d(trainY, "int32");
+  const xTrainTensor = tf.tensor3d(augX, [augX.length, SEQUENCE_LENGTH, featureSize]);
+  const yTrainIndices = tf.tensor1d(augY, "int32");
   const yTrainTensor = tf.oneHot(yTrainIndices, numClasses);
 
   const xValTensor = tf.tensor3d(valX, [valX.length, SEQUENCE_LENGTH, featureSize]);

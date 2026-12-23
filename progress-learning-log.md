@@ -164,6 +164,15 @@ A browser-based AI experiment testing whether a lightweight custom neural networ
   * **Controlled A/B Evaluation:** Evaluating two feature sets on the *exact same* train/validation split removes random-split luck from the accuracy comparison.
   * **Edge vs. Cloud Latency Tradeoff:** Comparing local 3D-skeleton inference (~5–20 ms, zero network, 100% private) against cloud multimodal vision APIs (~800–2,000+ ms over HTTP) on the exact same live gesture.
 
+#### Challenge 4: Two-Handed Sign Confusion (`Stop` / `Nice` / `Name`) — Fixed-Slot Handedness Bug!
+* **What Happened in Live Testing:** Signs like `"Stop"`, `"Nice"`, and `"Name"` started getting mixed up with each other.
+* **Root Cause Discovered (`src/dataset.js`):** MediaPipe does **not** guarantee consistent array order for detected hands (`hands[0]` vs. `hands[1]` can randomly flip between Right and Left mid-clip!). Writing `hands[0]` to indices `0..62` and `hands[1]` to `63..125` meant Left and Right hands swapped slots unpredictably, scrambling the neural network's inputs.
+* **How We Fixed It (`src/dataset.js`, `src/model.js`, `index.html`, `src/ui.js`):**
+  1. **Fixed Handedness Slots:** Pinned **Right Hand ALWAYS to indices `0..62`** and **Left Hand ALWAYS to indices `63..125`** so two-handed signs never scramble mid-clip.
+  2. **Training-Only Data Augmentation:** Added gentle time-shifts (±3 frames) and tiny coordinate jitter (±0.012) to training clips (leaving Validation 100% untouched) so small 5-clip datasets generalize cleanly across slightly different timing and hand angles.
+  3. **In-Place Lip Toggle in `2. Data`:** Added the synced **Include Lip Movement** switch directly inside the `2. Data` Record Sample card plus `+Lips` labels on recorded clip pills so users can immediately see and control lip recording while capturing clips.
+
+
 
 
 

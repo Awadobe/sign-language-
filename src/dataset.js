@@ -270,10 +270,28 @@ export const MULTIMODAL_FEATURE_SIZE = HAND_FEATURE_SIZE + LIP_FEATURE_SIZE; // 
 export function extractFeatureVector(hands, lipLandmarks = null) {
   const hasLips = Array.isArray(lipLandmarks) && lipLandmarks.length === 20;
   const vector = new Array(hasLips ? MULTIMODAL_FEATURE_SIZE : HAND_FEATURE_SIZE).fill(0);
-  const numHands = Math.min(hands.length, 2);
+  // Pin Right hand ALWAYS to slot 0 (0..62) and Left hand ALWAYS to slot 1 (63..125).
+  // WHY: MediaPipe returns detected hands in arbitrary order frame-to-frame. Without
+  // fixed hand slots, two-handed signs ("Nice", "Name", "Stop") randomly swap slots
+  // mid-clip and confuse the neural network!
+  const slots = [null, null];
+  for (const hand of hands.slice(0, 2)) {
+    if (hand.handedness === "Right" && !slots[0]) {
+      slots[0] = hand;
+    } else if (hand.handedness === "Left" && !slots[1]) {
+      slots[1] = hand;
+    } else if (!slots[0]) {
+      slots[0] = hand;
+    } else if (!slots[1]) {
+      slots[1] = hand;
+    }
+  }
 
-  for (let i = 0; i < numHands; i++) {
-    const raw = hands[i].rawLandmarks;
+  for (let i = 0; i < 2; i++) {
+    const hand = slots[i];
+    if (!hand) continue;
+
+    const raw = hand.rawLandmarks;
     const relativeLandmarks = normalizeWristRelative(raw);
     const offset = i * 63; // 21 joints × 3 axes
 

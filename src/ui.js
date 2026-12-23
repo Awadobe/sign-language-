@@ -72,6 +72,7 @@ export function getUIElements() {
     recordBtn: document.getElementById("record-btn"),
     recordBtnText: document.getElementById("record-btn-text"),
     countdownSelect: document.getElementById("countdown-select"),
+    dataLipToggle: document.getElementById("data-lip-toggle"),
     undoClipBtn: document.getElementById("undo-clip-btn"),
     recordStatus: document.getElementById("record-status"),
     recordProgress: document.getElementById("record-progress"),
@@ -368,12 +369,21 @@ export function renderSelectedClassClips(ui, dataset, selectedClass, isRecording
   ui.recordedClipsHeading.textContent = `${selectedClass} · ${count} ${count === 1 ? "clip" : "clips"}`;
   ui.recordedClipsList.replaceChildren();
 
+  const clips = dataset.data[selectedClass] || [];
   for (let i = 0; i < count; i++) {
+    const clip = clips[i];
+    const hasLips =
+      Array.isArray(clip) &&
+      clip.some(
+        (frame) =>
+          Array.isArray(frame) && frame.length >= 186 && frame.slice(126).some((v) => v !== 0)
+      );
+
     const pill = document.createElement("span");
     pill.className = "clip-pill mono";
 
     const label = document.createElement("span");
-    label.textContent = `Clip #${i + 1}`;
+    label.textContent = hasLips ? `Clip #${i + 1} · +Lips` : `Clip #${i + 1}`;
 
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
